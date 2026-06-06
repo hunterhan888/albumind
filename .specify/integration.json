@@ -2,14 +2,14 @@
   "version": "0.9.4",
   "integration_state_schema": 1,
   "installed_integrations": [
-    "hermes"
+    "pi"
   ],
   "integration_settings": {
-    "hermes": {
+    "pi": {
       "script": "sh",
-      "invoke_separator": "-"
+      "invoke_separator": "."
     }
   },
-  "integration": "hermes",
-  "default_integration": "hermes"
+  "integration": "pi",
+  "default_integration": "pi"
 }

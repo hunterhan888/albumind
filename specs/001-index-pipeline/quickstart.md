@@ -6,7 +6,7 @@ Validate the indexing feature end-to-end.
 
 - Python 3.11+
 - A set of test photos in `test_photos/` (supplied with the project)
-- API key for at least one LLM provider (Kimi or MiniMax)
+- API key for at least one LLM provider (Qwen/DashScope, Kimi, or MiniMax)
 
 ## Setup
 
@@ -18,10 +18,12 @@ source .venv/bin/activate
 # Install dependencies
 uv pip install -e ".[dev]"
 
-# Export API key (choose one)
-export MOONSHOT_API_KEY="sk-..."
-# or
-export MINIMAX_API_KEY="sk-..."
+# Export API key for default provider (Qwen/DashScope)
+export DASHSCOPE_API_KEY="sk-..."
+
+# Or use alternatives:
+# export MOONSHOT_API_KEY="sk-..."
+# export MINIMAX_API_KEY="sk-..."
 ```
 
 ## Validation Scenarios

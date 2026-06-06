@@ -6,13 +6,18 @@
 
 **Note**: This template is filled in by the `/speckit-plan` command.
 
+**Refinement (2026-06-06)**:
+- GPS fallback for EXIF-less photos → NULL (not LLM-estimated), aligned with data-model.md
+- FR-008 progress output: basic "3/10 processed" in MVP; full progress bar with ETA deferred to US4 (P3)
+
 ## Summary
 
 Build the image indexing pipeline for Albumind: scan a photo directory, extract
 EXIF metadata, call a multimodal LLM (via API-agnostic abstraction) to generate
 structured annotations, compute CLIP embeddings, and store everything in SQLite.
-Dev/test scope: ~100 photos, cost-effective LLM providers (Kimi/MiniMax), with
-local model support as the long-term goal.
+Dev/test scope: ~100 photos, default LLM provider is Qwen (DashScope,
+qwen3-vl-plus) for best-in-class Chinese multimodal capability at low cost;
+Kimi and MiniMax available as alternatives.
 
 ## Technical Context
 
@@ -53,7 +58,7 @@ architecture must support larger libraries without redesign.
 | I. 索引时烧钱，搜索时省钱 | ✅ Indexing pipeline IS the upfront cost. Architecture separates index cost from search. |
 | II. 结构化标注是第一优先级 | ✅ Pipeline produces structured metadata per constitution schema. |
 | IV. Agent 用于索引编排 | ✅ Agent orchestrates batch indexing; no Agent in search path. |
-| V. 隐私优先与功能聚焦 | ✅ Data stays local; cloud LLM for prototyping only. |
+| V. 隐私优先与功能聚焦 | ✅ Data stays local; cloud LLM for prototyping only. Qwen via DashScope used by default; LocalProvider (Ollama) available as architecture fallback per constitution requirement. |
 | 技术决策: 简单优先 | ✅ Single CLI tool, no distributed architecture, no queues in v1. |
 | 技术决策: 先跑通再优化 | ✅ Phase 1 explicitly builds the "run it" pipeline before optimizing. |
 

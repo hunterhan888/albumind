@@ -33,4 +33,12 @@
 
 All items passed across two validation passes. 3 clarifications resolved during
 `/speckit-clarify` session (LLM provider strategy, incremental indexing, cost
-model). Spec is ready for `/speckit-plan`.
+model).
+
+**Refinement (2026-06-06)**:
+- US2 acceptance #3: GPS fallback changed from "LLM-estimated values" to NULL
+  (aligned with data-model.md)
+- FR-008: Added note that MVP basic progress output is in scope; full progress
+  bar with ETA deferred to US4 (P3)
+
+Spec is ready for `/speckit.plan`.

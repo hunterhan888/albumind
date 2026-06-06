@@ -36,10 +36,17 @@ class Annotator(Protocol):
 
 ### Provider Implementations
 
+**QwenProvider** (`src/annotator/providers/qwen.py`) ⭐ **Default**:
+- API base: `https://dashscope.aliyuncs.com/compatible-mode/v1` (OpenAI-compatible)
+- Auth: `DASHSCOPE_API_KEY` env var
+- Model: `qwen3-vl-plus` (or configurable)
+- Endpoint: `POST /v1/chat/completions` (OpenAI-compatible)
+- Response format: OpenAI chat completion with JSON mode
+
 **KimiProvider** (`src/annotator/providers/kimi.py`):
 - API base: `https://api.moonshot.cn/v1`
 - Auth: `MOONSHOT_API_KEY` env var
-- Model: `kimi-vl-vision` (or configurable)
+- Model: `kimi-k2.6` (or configurable, supports image input natively)
 - Endpoint: `POST /v1/chat/completions` (OpenAI-compatible)
 - Response format: OpenAI chat completion with JSON mode
 
@@ -51,8 +58,9 @@ class Annotator(Protocol):
 - Response format: OpenAI chat completion with JSON mode
 
 **LocalProvider** (`src/annotator/providers/local.py` — future):
-- Uses Ollama API or HuggingFace transformers
-- Model: `Qwen-VL` or similar
+- Uses Ollama API (OpenAI-compatible)
+- Model: `qwen2-vl:7b` or similar
+- API base: `http://localhost:11434/v1`
 - No API key required
 
 ### Annotation Prompt Contract
@@ -91,7 +99,7 @@ Options:
   --db PATH              Output SQLite database path
                          (default: ./albumind.db)
   --provider TEXT        LLM provider name
-                         (kimi, minimax, or local; default: kimi)
+                         (qwen, kimi, minimax, or local; default: qwen)
   --model TEXT           LLM model name
                          (default: provider-specific default)
   --batch-size INT       Concurrent annotation workers
@@ -131,11 +139,16 @@ Location: `~/.config/albumind/config.toml` or `./albumind.toml`
 
 ```toml
 [llm]
-default_provider = "kimi"
+default_provider = "qwen"
+
+[llm.providers.qwen]
+api_key = "${DASHSCOPE_API_KEY}"  # Env var substitution
+model = "qwen3-vl-plus"
+base_url = "https://dashscope.aliyuncs.com/compatible-mode/v1"
 
 [llm.providers.kimi]
-api_key = "${MOONSHOT_API_KEY}"  # Env var substitution
-model = "kimi-vl-vision"
+api_key = "${MOONSHOT_API_KEY}"
+model = "kimi-k2.6"
 base_url = "https://api.moonshot.cn/v1"
 
 [llm.providers.minimax]

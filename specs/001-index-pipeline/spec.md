@@ -68,8 +68,8 @@ database contains all required fields from the schema for each photo.
 2. **Given** a photo with valid EXIF data, **When** indexed, **Then** the `taken_at`
    and `gps_lat`/`gps_lng` fields are populated from EXIF, not from the LLM
 3. **Given** a photo without EXIF (e.g., screenshot), **When** indexed, **Then**
-   the pipeline gracefully falls back to LLM-estimated values or marks fields as
-   unknown, without crashing
+   the pipeline gracefully sets `gps_lat`/`gps_lng` to NULL and marks `taken_at`
+   as unknown, without crashing
 
 ---
 
@@ -143,13 +143,15 @@ verify final summary matches expected counts.
 - **FR-005**: System MUST store all metadata in an SQLite database according
   to the album-assetizer schema defined in the project constitution
 - **FR-006**: System MUST support configurable LLM provider (cloud API or local
-  model) via a configuration file or environment variables; primary test
-  providers are Kimi and MiniMax for their cost-effective multimodal APIs
+  model) via a configuration file or environment variables; default provider
+  is Qwen (DashScope, model qwen3-vl-plus), with Kimi and MiniMax as
+  alternative options
 - **FR-007**: System MUST track which photos have been indexed (by file hash
   and path) to support resume after interruption AND auto-detect new/changed
   photos on subsequent runs
 - **FR-008**: System MUST print real-time progress and a final summary upon
-  completion
+  completion (MVP includes basic progress output like "3/10 processed";
+  full progress bar with ETA is deferred to User Story 4 at P3)
 - **FR-009**: System MUST handle annotation failures gracefully (log error,
   skip failed photo, continue processing)
 - **FR-010**: System MUST support batch processing with configurable
@@ -186,9 +188,9 @@ verify final summary matches expected counts.
 - Dev/test uses a curated set of ~100 photos; scaling to larger libraries is
   deferred until Phase 2 validates the search hypothesis
 - Phase 1 runs as a CLI tool (no GUI required)
-- Phase 1 uses cloud LLM APIs during prototyping (Kimi / MiniMax as primary
-  test providers due to cost-effectiveness); switching to local models is the
-  long-term goal
+- Phase 1 uses cloud LLM APIs during prototyping (Qwen / DashScope as the default
+  provider due to best-in-class Chinese multimodal capability and low cost);
+  Kimi and MiniMax are available as alternatives
 - HEIC/HEIF support may require additional dependencies; fallback formats are
   JPEG and PNG
 - The user can configure API keys and model selection via environment

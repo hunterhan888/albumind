@@ -1,9 +1,8 @@
 {
-  "ai": "hermes",
-  "ai_skills": true,
+  "ai": "pi",
   "branch_numbering": "sequential",
-  "here": false,
-  "integration": "hermes",
+  "here": true,
+  "integration": "pi",
   "script": "sh",
   "speckit_version": "0.9.4"
 }
