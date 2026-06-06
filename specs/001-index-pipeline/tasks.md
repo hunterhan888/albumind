@@ -38,10 +38,10 @@ description: "Task list for 标注管道 (Index Pipeline)"
 
 **Purpose**: Project initialization and basic structure
 
-- [ ] T001 Create project root `src/` and `tests/` subdirectories at repository root
-- [ ] T002 [P] Create `pyproject.toml` with project metadata and dependencies (click, pillow, piexif, open-clip-torch, torch, httpx, pydantic, structlog); include HEIC/HEIF support extras (pillow-heif optional dependency)
-- [ ] T003 [P] Create `src/__init__.py` and `tests/__init__.py` package markers
-- [ ] T004 Create basic `README.md` with project description and setup instructions
+- [X] T001 Create project root `src/` and `tests/` subdirectories at repository root
+- [X] T002 [P] Create `pyproject.toml` with project metadata and dependencies (click, pillow, piexif, open-clip-torch, torch, httpx, pydantic, structlog); include HEIC/HEIF support extras (pillow-heif optional dependency)
+- [X] T003 [P] Create `src/__init__.py` and `tests/__init__.py` package markers
+- [X] T004 Create basic `README.md` with project description and setup instructions
 
 ---
 
@@ -51,9 +51,9 @@ description: "Task list for 标注管道 (Index Pipeline)"
 
 **⚠️ CRITICAL**: No user story work can begin until this phase is complete
 
-- [ ] T005 Create `src/models.py` with Pydantic models: Photo, Annotation, IndexingSession, ProcessingResult (per data-model.md field definitions)
-- [ ] T006 [P] Create `src/config.py` with configuration management: TOML config file loading from `~/.config/albumind/config.toml` and `./albumind.toml`, env var substitution (`${MOONSHOT_API_KEY}`, `${MINIMAX_API_KEY}`), CLI override support (per contracts/README.md config contract)
-- [ ] T007 Create `src/storage.py` with SQLite database initialization: DDL for `photos` and `sessions` tables, unique index on file_hash, indexes on processing_state and file_path (per data-model.md DDL)
+- [X] T005 Create `src/albumind/models.py` with Pydantic models: Photo, Annotation, IndexingSession, ProcessingResult (per data-model.md field definitions)
+- [X] T006 [P] Create `src/albumind/config.py` with configuration management: TOML config file loading from `~/.config/albumind/config.toml` and `./albumind.toml`, env var substitution (`${MOONSHOT_API_KEY}`, `${MINIMAX_API_KEY}`), CLI override support (per contracts/README.md config contract)
+- [X] T007 Create `src/albumind/storage.py` with SQLite database initialization: DDL for `photos` and `sessions` tables, unique index on file_hash, indexes on processing_state and file_path (per data-model.md DDL)
 
 **Checkpoint**: Foundation ready — user story implementation can now begin in parallel
 
@@ -69,10 +69,10 @@ description: "Task list for 标注管道 (Index Pipeline)"
 
 ### Implementation for User Story 1
 
-- [ ] T008 [P] [US1] Create `src/scanner.py` with recursive directory scanner: discover all supported image files (JPEG, PNG, WebP, HEIC), compute SHA-256 hash, detect file format and size; use Pillow `Image.verify()` to detect corrupted files and skip them with warning log [FR-011]
-- [ ] T009 [P] [US1] Create `src/exif.py` with EXIF extraction: extract taken_at, gps_lat, gps_lng, camera_model using Pillow + piexif; for photos without EXIF, set gps_lat/gps_lng to NULL and mark taken_at as unknown (no LLM fallback for GPS) [FR-002, per spec refinement]
-- [ ] T010 [US1] Create `src/main.py` with CLI entry point using click: implement `albumind index` command with `--db`, `--provider`, `--model`, `--dry-run`, `--force` options (per contracts/README.md CLI contract); wire scanner + EXIF for dry-run mode; output basic progress like "3/10 processed" during processing [FR-008 MVP scope]
-- [ ] T011 [US1] Implement `albumind status` command in `src/main.py`: read database and show indexing stats (Total, Indexed, Pending, Failed, Stale, Last indexed) per contracts/README.md
+- [X] T008 [P] [US1] Create `src/albumind/scanner.py` with recursive directory scanner: discover all supported image files (JPEG, PNG, WebP, HEIC), compute SHA-256 hash, detect file format and size; use Pillow `Image.verify()` to detect corrupted files and skip them with warning log [FR-011]
+- [X] T009 [P] [US1] Create `src/albumind/exif.py` with EXIF extraction: extract taken_at, gps_lat, gps_lng, camera_model using Pillow + piexif; for photos without EXIF, set gps_lat/gps_lng to NULL and mark taken_at as unknown (no LLM fallback for GPS) [FR-002, per spec refinement]
+- [X] T010 [US1] Create `src/albumind/main.py` with CLI entry point using click: implement `albumind index` command with `--db`, `--provider`, `--model`, `--dry-run`, `--force` options (per contracts/README.md CLI contract); wire scanner + EXIF for dry-run mode; output basic progress like "3/10 processed" during processing [FR-008 MVP scope]
+- [X] T011 [US1] Implement `albumind status` command in `src/albumind/main.py`: read database and show indexing stats (Total, Indexed, Pending, Failed, Stale, Last indexed) per contracts/README.md
 
 **Checkpoint**: At this point, User Story 1 should be fully functional and testable independently
 
@@ -86,14 +86,14 @@ description: "Task list for 标注管道 (Index Pipeline)"
 
 ### Implementation for User Story 2
 
-- [ ] T012 [P] [US2] Create `src/annotator.py` with Annotator Protocol interface, Annotation Pydantic model, and AnnotationError exception (per contracts/README.md Annotator Protocol); include retry logic with exponential backoff (3 attempts) for network/API failures [FR-009, per spec Edge Cases]
-- [ ] T013 [P] [US2] Create `src/annotator/providers/__init__.py` package marker
-- [ ] T014 [P] [US2] Implement QwenProvider in `src/annotator/providers/qwen.py` ⭐ **Default provider**: DashScope OpenAI-compatible API, model qwen3-vl-plus, structured JSON response parsing, retry with exponential backoff up to 3 attempts [FR-003, FR-006, FR-009]
-- [ ] T015 [P] [US2] Implement KimiProvider in `src/annotator/providers/kimi.py`: Moonshot OpenAI-compatible API, model kimi-k2.6, structured JSON response parsing, retry with exponential backoff up to 3 attempts [FR-003, FR-009]
-- [ ] T015b [P] [US2] Implement MiniMaxProvider in `src/annotator/providers/minimax.py`: same interface, for MiniMax's OpenAI-compatible API, retry with exponential backoff up to 3 attempts [FR-003, FR-009]
-- [ ] T016 [P] [US2] Create `src/embedding.py` with CLIP embedding generation: load ViT-B-32 model via open_clip, generate 512-dim float32 embedding for each photo, serialize as raw bytes [FR-004]
-- [ ] T017 [US2] Implement storage write methods in `src/storage.py`: `save_photo(photo)` to insert/update photos table (GPS fields set to NULL when EXIF is absent), `save_session(session)` for sessions table, JSON field serialization [FR-005, FR-002 per spec refinement]
-- [ ] T018 [US2] Wire full pipeline in `src/main.py`: connect scanner → EXIF → annotation → embedding → storage flow; implement `--batch-size` option with ThreadPoolExecutor concurrency; implement `--force` to bypass already-indexed check and re-annotate all photos [FR-010, per contracts/README.md]
+- [X] T012 [P] [US2] Create `src/albumind/annotator/` package with Annotator Protocol interface, Annotation Pydantic model, and AnnotationError exception (per contracts/README.md Annotator Protocol); include retry logic with exponential backoff (3 attempts) for network/API failures [FR-009, per spec Edge Cases]
+- [X] T013 [P] [US2] Create `src/albumind/annotator/providers/__init__.py` package marker
+- [X] T014 [P] [US2] Implement QwenProvider in `src/albumind/annotator/providers/qwen.py` ⭐ **Default provider**: DashScope OpenAI-compatible API, model qwen3-vl-plus, structured JSON response parsing, retry with exponential backoff up to 3 attempts [FR-003, FR-006, FR-009]
+- [X] T015 [P] [US2] Implement KimiProvider in `src/albumind/annotator/providers/kimi.py`: Moonshot OpenAI-compatible API, model kimi-k2.6, structured JSON response parsing, retry with exponential backoff up to 3 attempts [FR-003, FR-009]
+- [X] T015b [P] [US2] Implement MiniMaxProvider in `src/albumind/annotator/providers/minimax.py`: same interface, for MiniMax's OpenAI-compatible API, retry with exponential backoff up to 3 attempts [FR-003, FR-009]
+- [X] T016 [P] [US2] Create `src/albumind/embedding.py` with CLIP embedding generation: load ViT-B-32 model via open_clip, generate 512-dim float32 embedding for each photo, serialize as raw bytes [FR-004]
+- [X] T017 [US2] Implement storage write methods in `src/albumind/storage.py`: `save_photo(photo)` to insert/update photos table (GPS fields set to NULL when EXIF is absent), `save_session(session)` for sessions table, JSON field serialization [FR-005, FR-002 per spec refinement]
+- [X] T018 [US2] Wire full pipeline in `src/albumind/main.py`: connect scanner → EXIF → annotation → embedding → storage flow; implement `--batch-size` option with ThreadPoolExecutor concurrency; implement `--force` to bypass already-indexed check and re-annotate all photos [FR-010, per contracts/README.md]
 
 **Checkpoint**: At this point, User Stories 1 AND 2 should both work independently
 
@@ -107,9 +107,9 @@ description: "Task list for 标注管道 (Index Pipeline)"
 
 ### Implementation for User Story 3
 
-- [ ] T019 [P] [US3] Implement checkpoint tracking in `src/storage.py`: `get_pending_photos()` query filtered by processing_state, `update_state(photo_id, state)` for atomic state transitions (pending → processing → done/failed/stale) [FR-007]
-- [ ] T020 [P] [US3] Implement incremental scan logic in `src/scanner.py`: compare filesystem scan results against database by file_hash; mark new files as pending, changed files as pending (re-annotate), missing files as stale [FR-007]
-- [ ] T021 [US3] Wire resume/incremental logic in `src/main.py`: on startup, run incremental scan first to determine work set, then process only pending photos; update session tracking [FR-007]
+- [X] T019 [P] [US3] Implement checkpoint tracking in `src/albumind/storage.py`: `get_pending_photos()` query filtered by processing_state, `update_state(photo_id, state)` for atomic state transitions (pending → processing → done/failed/stale) [FR-007]
+- [X] T020 [P] [US3] Implement incremental scan logic in `src/albumind/scanner.py`: compare filesystem scan results against database by file_hash; mark new files as pending, changed files as pending (re-annotate), missing files as stale [FR-007]
+- [X] T021 [US3] Wire resume/incremental logic in `src/albumind/main.py`: on startup, run incremental scan first to determine work set, then process only pending photos; update session tracking [FR-007]
 
 **Checkpoint**: At this point, User Stories 1, 2, AND 3 should all work independently
 
@@ -125,8 +125,8 @@ description: "Task list for 标注管道 (Index Pipeline)"
 
 ### Implementation for User Story 4
 
-- [ ] T022 [P] [US4] Implement progress display utility in `src/progress.py`: real-time progress bar with photos processed/total, elapsed time, estimated remaining; use structlog for structured logging; build on the basic progress output from T010 [FR-008 full scope]
-- [ ] T023 [US4] Implement final summary output in `src/main.py`: display succeeded, failed, skipped counts and total duration after pipeline completes; format per contracts/README.md CLI output spec [FR-008 full scope]
+- [X] T022 [P] [US4] Implement progress display utility in `src/albumind/progress.py`: real-time progress bar with photos processed/total, elapsed time, estimated remaining; use structlog for structured logging; build on the basic progress output from T010 [FR-008 full scope]
+- [X] T023 [US4] Implement final summary output in `src/albumind/main.py`: display succeeded, failed, skipped counts and total duration after pipeline completes; format per contracts/README.md CLI output spec [FR-008 full scope]
 
 **Checkpoint**: All user stories should now be independently functional
 
@@ -136,10 +136,10 @@ description: "Task list for 标注管道 (Index Pipeline)"
 
 **Purpose**: Improvements that affect multiple user stories
 
-- [ ] T024 [P] Create `test_photos/` directory with 10-20 diverse test photos (indoor, outdoor, people, objects, landscape)
-- [ ] T025 Implement error handling improvements: comprehensive logging, user-friendly error messages for all failure modes (corrupted files, network errors, API auth failures, empty directories); ensure retry-with-backoff is wired through all annotator providers [FR-009]
-- [ ] T026 Final README updates: installation, configuration, CLI usage examples (including `--force`, `--dry-run`, `--batch-size`), quickstart reference
-- [ ] T027 Code cleanup: consistent error handling patterns, docstrings on all public functions, type annotations
+- [X] T024 [P] Create `test_photos/` directory with 15 diverse test photos (indoor, outdoor, people, objects, landscape, food, night, etc.)
+- [X] T025 Implement error handling improvements: comprehensive logging, user-friendly error messages for all failure modes (corrupted files, network errors, API auth failures, empty directories); ensure retry-with-backoff is wired through all annotator providers [FR-009]
+- [X] T026 Final README updates: installation, configuration, CLI usage examples (including `--force`, `--dry-run`, `--batch-size`), quickstart reference
+- [X] T027 Code cleanup: consistent error handling patterns, docstrings on all public functions, type annotations
 
 ---
 
