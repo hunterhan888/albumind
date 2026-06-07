@@ -109,6 +109,9 @@ class Storage:
         """)
         self.conn.commit()
 
+        # Create FTS5 virtual table for full-text search (Phase 2)
+        self.ensure_fts()
+
     def close(self) -> None:
         """Close the database connection."""
         if self.conn:
@@ -399,3 +402,69 @@ class Storage:
             "stale": stale,
             "last_indexed": last_indexed or "N/A",
         }
+
+    def ensure_fts(self) -> None:
+        """Create the FTS5 virtual table and sync triggers."""
+        if not self.conn:
+            raise RuntimeError("Database not initialized")
+
+        self.conn.executescript("""
+            CREATE VIRTUAL TABLE IF NOT EXISTS photos_fts USING fts5(
+                caption_short,
+                caption_long,
+                tags,
+                scene,
+                main_subjects,
+                content='photos',
+                content_rowid='id',
+                tokenize='unicode61'
+            );
+
+            CREATE TRIGGER IF NOT EXISTS photos_ai AFTER INSERT ON photos BEGIN
+                INSERT INTO photos_fts(rowid, caption_short, caption_long, tags, scene, main_subjects)
+                VALUES (new.id, new.caption_short, new.caption_long, new.tags, new.scene, new.main_subjects);
+            END;
+
+            CREATE TRIGGER IF NOT EXISTS photos_ad AFTER DELETE ON photos BEGIN
+                INSERT INTO photos_fts(photos_fts, rowid, caption_short, caption_long, tags, scene, main_subjects)
+                VALUES ('delete', old.id, old.caption_short, old.caption_long, old.tags, old.scene, old.main_subjects);
+            END;
+
+            CREATE TRIGGER IF NOT EXISTS photos_au AFTER UPDATE ON photos BEGIN
+                INSERT INTO photos_fts(photos_fts, rowid, caption_short, caption_long, tags, scene, main_subjects)
+                VALUES ('delete', old.id, old.caption_short, old.caption_long, old.tags, old.scene, old.main_subjects);
+                INSERT INTO photos_fts(rowid, caption_short, caption_long, tags, scene, main_subjects)
+                VALUES (new.id, new.caption_short, new.caption_long, new.tags, new.scene, new.main_subjects);
+            END;
+        """)
+        self.conn.commit()
+
+    def backfill_fts(self) -> int:
+        """Backfill existing photos into the FTS5 index.
+
+        Returns:
+            Number of rows backfilled.
+        """
+        if not self.conn:
+            raise RuntimeError("Database not initialized")
+
+        cursor = self.conn.execute(
+            "SELECT id, caption_short, caption_long, tags, scene, main_subjects "
+            "FROM photos WHERE id NOT IN ("
+            "  SELECT rowid FROM photos_fts"
+            ")"
+        )
+        rows = cursor.fetchall()
+        if not rows:
+            return 0
+
+        for row in rows:
+            self.conn.execute(
+                "INSERT INTO photos_fts(rowid, caption_short, caption_long, tags, scene, main_subjects) "
+                "VALUES (?, ?, ?, ?, ?, ?)",
+                (row["id"], row["caption_short"], row["caption_long"],
+                 row["tags"], row["scene"], row["main_subjects"]),
+            )
+        self.conn.commit()
+        return len(rows)
+

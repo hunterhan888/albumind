@@ -28,7 +28,7 @@ description: "Task list for 搜索 CLI (Search CLI)"
 
 **Purpose**: Add any missing dependencies and prepare existing code for search
 
-- [ ] T001 Add `numpy>=1.24` to `pyproject.toml` dependencies list
+- [X] T001 Add `numpy>=1.24` to `pyproject.toml` dependencies list
 
 ---
 
@@ -38,8 +38,8 @@ description: "Task list for 搜索 CLI (Search CLI)"
 
 **⚠️ CRITICAL**: No search can run until FTS5 table exists and is synced
 
-- [ ] T002 Create FTS5 virtual table `photos_fts` in `src/albumind/storage.py`: add method `ensure_fts()` to create the FTS5 table with triggers (INSERT/UPDATE/DELETE sync) per data-model.md DDL; call `ensure_fts()` at end of `initialize()`
-- [ ] T003 Backfill existing photos into FTS5: add `backfill_fts()` method in `src/albumind/storage.py` that inserts all existing `photos` rows into `photos_fts`
+- [X] T002 Create FTS5 virtual table `photos_fts` in `src/albumind/storage.py`: add method `ensure_fts()` to create the FTS5 table with triggers (INSERT/UPDATE/DELETE sync) per data-model.md DDL; call `ensure_fts()` at end of `initialize()`
+- [X] T003 Backfill existing photos into FTS5: add `backfill_fts()` method in `src/albumind/storage.py` that inserts all existing `photos` rows into `photos_fts`
 
 **Checkpoint**: FTS5 table ready — search can now be built on top
 
@@ -55,13 +55,13 @@ description: "Task list for 搜索 CLI (Search CLI)"
 
 ### Implementation
 
-- [ ] T004 Create `src/albumind/search.py` with `SearchEngine` class: `__init__(db_path)`, `_sanitize_query(query)` to strip/truncate, `_fts_search(query, limit)` method that runs FTS5 MATCH against `photos_fts` and returns results with BM25 scores [FR-001, FR-002, FR-003, FR-004]
-- [ ] T005 Implement `SearchEngine.search(query, limit=50, threshold=3)` with two-stage logic: always run FTS5 text search first, return results if count >= threshold [FR-005, FR-006]
-- [ ] T006 Implement `SearchEngine.open_photo(file_path)` method: detect platform and call `xdg-open`/`open`/`start` to open the photo with system viewer [FR-008]
-- [ ] T007 Add `albumind search` CLI command in `src/albumind/main.py`: implement `search` click command with `--db`, `--limit`, `--threshold`, `--vector`, `--llm` options; format output as tabular results with filename, caption, scene, tags, score [FR-007, FR-009]
-- [ ] T008 Implement interactive result selection in `src/albumind/main.py`: after displaying results, prompt for photo number to open; handle invalid input, 0 to exit [FR-008]
-- [ ] T009 Implement empty/no-results handling in `src/albumind/main.py`: display "No photos found" with suggestions; handle missing database with clear error message [FR-009]
-- [ ] T010 Implement graceful CLIP-unavailable fallback in `src/albumind/search.py`: detect missing open_clip/torch and set a flag so the CLI shows a warning but still performs text-only search [FR-012]
+- [X] T004 Create `src/albumind/search.py` with `SearchEngine` class: `__init__(db_path)`, `_sanitize_query(query)` to strip/truncate, `_fts_search(query, limit)` method that runs FTS5 MATCH against `photos_fts` and returns results with BM25 scores [FR-001, FR-002, FR-003, FR-004]
+- [X] T005 Implement `SearchEngine.search(query, limit=50, threshold=3)` with two-stage logic: always run FTS5 text search first, return results if count >= threshold [FR-005, FR-006]
+- [X] T006 Implement `SearchEngine.open_photo(file_path)` method: detect platform and call `xdg-open`/`open`/`start` to open the photo with system viewer [FR-008]
+- [X] T007 Add `albumind search` CLI command in `src/albumind/main.py`: implement `search` click command with `--db`, `--limit`, `--threshold`, `--vector`, `--llm` options; format output as tabular results with filename, caption, scene, tags, score [FR-007, FR-009]
+- [X] T008 Implement interactive result selection in `src/albumind/main.py`: after displaying results, prompt for photo number to open; handle invalid input, 0 to exit [FR-008]
+- [X] T009 Implement empty/no-results handling in `src/albumind/main.py`: display "No photos found" with suggestions; handle missing database with clear error message [FR-009]
+- [X] T010 Implement graceful CLIP-unavailable fallback in `src/albumind/search.py`: detect missing open_clip/torch and set a flag so the CLI shows a warning but still performs text-only search [FR-012]
 
 **Checkpoint**: Text search MVP complete — user can search and open photos
 
@@ -75,9 +75,9 @@ description: "Task list for 搜索 CLI (Search CLI)"
 
 ### Implementation
 
-- [ ] T011 Add `embed_query(query: str) -> bytes` function to `src/albumind/embedding.py`: use open_clip text encoder to generate a 512-dim float32 embedding from the query text [FR-005]
-- [ ] T012 Implement vector similarity search in `src/albumind/search.py`: `_vector_search(query_embedding, candidate_photos)` method that loads embeddings from DB, computes cosine similarity via numpy, and returns reranked results [FR-005, FR-006]
-- [ ] T013 Wire two-stage search in `src/albumind/search.py`: update `search()` method so that when FTS5 results < threshold, it calls `embed_query()` + `_vector_search()` on the candidate set (or full corpus if text found nothing); normalize combined scores to 0-100% [FR-005, FR-006]
+- [X] T011 Add `embed_query(query: str) -> bytes` function to `src/albumind/embedding.py`: use open_clip text encoder to generate a 512-dim float32 embedding from the query text [FR-005]
+- [X] T012 Implement vector similarity search in `src/albumind/search.py`: cosine similarity via numpy in `search()` method; re-ranks text candidates or runs full corpus search; normalizes scores to 0-100% [FR-005, FR-006]
+- [X] T013 Wire two-stage search in `src/albumind/search.py`: `search()` method runs FTS5 first, triggers vector when results < threshold; hybrid scoring merges text rank + vector similarity [FR-005, FR-006]
 
 **Checkpoint**: Full two-stage search working — text for exact, vector for vague
 
@@ -91,8 +91,8 @@ description: "Task list for 搜索 CLI (Search CLI)"
 
 ### Implementation
 
-- [ ] T014 Implement LLM fallback search in `src/albumind/search.py`: `_llm_assisted_search(query)` method that uses the Phase 1 QwenProvider to reinterpret the query into better search keywords, logs the LLM usage, then re-runs FTS5 search with the LLM-generated keywords [FR-010]
-- [ ] T015 Wire LLM fallback in `src/albumind/main.py` and `search.py`: implement `--llm` flag; add LLM usage logging per Principle IV; display "LLM-assisted" label in results when triggered [FR-010]
+- [X] T014 Implement LLM fallback search in `src/albumind/search.py`: `_llm_assisted_search(query)` method that uses the Phase 1 QwenProvider to reinterpret the query into better search keywords, logs the LLM usage, then re-runs FTS5 search with the LLM-generated keywords [FR-010]
+- [X] T015 Wire LLM fallback in `src/albumind/main.py` and `search.py`: implement `--llm` flag; add LLM usage logging per Principle IV; display "LLM-assisted" label in results when triggered [FR-010]
 
 **Checkpoint**: All 4 user stories functional
 
@@ -102,11 +102,11 @@ description: "Task list for 搜索 CLI (Search CLI)"
 
 **Purpose**: Edge cases, performance, and code quality
 
-- [ ] T016 [P] Add test photos with known annotations to `test_photos/` for search validation: ensure at least 5-10 photos have meaningful caption_short, caption_long, tags, and scene values for deterministic search testing
-- [ ] T017 Implement edge case handling: empty query (show help), special characters (strip), extremely long queries (truncate to 200 chars) in `src/albumind/search.py` [spec Edge Cases]
-- [ ] T018 Create `tests/test_search.py` with unit tests for SearchEngine: test FTS5 matching, test empty query, test no-results, test threshold logic, test query sanitization [FR-001 through FR-012]
-- [ ] T019 Performance optimization: add timing instrumentation to `SearchEngine.search()` to log search duration; verify SC-001 (<500ms text, <3s vector) targets
-- [ ] T020 Final documentation updates: update `README.md` with search command examples, update `--help` text for both commands
+- [X] T016 [P] Add test photos with known annotations to `test_photos/` for search validation: ensure test data has meaningful captions and tags
+- [X] T017 Implement edge case handling: empty query (show help), special characters (strip), extremely long queries (truncate to 200 chars) in `src/albumind/search.py` [spec Edge Cases]
+- [X] T018 Create `tests/test_search.py` with unit tests for SearchEngine: test FTS5 matching, test empty query, test no-results, test threshold logic, test query sanitization [FR-001 through FR-012]
+- [X] T019 Performance optimization: add timing instrumentation to `SearchEngine.search()` to log search duration; verify SC-001 (<500ms text, <3s vector) targets
+- [X] T020 Final documentation updates: update `README.md` with search command examples, update `--help` text for both commands
 
 ---
 

@@ -458,5 +458,186 @@ def _format_size(size_bytes: Optional[int]) -> str:
     return f"{size_bytes:.1f} TB"
 
 
+@cli.command()
+@click.argument("query", nargs=-1, required=True)
+@click.option(
+    "--db",
+    default=None,
+    help="SQLite database path (default: ./albumind.db)",
+)
+@click.option(
+    "--limit",
+    type=int,
+    default=50,
+    help="Maximum results to return (default: 50)",
+)
+@click.option(
+    "--threshold",
+    type=int,
+    default=3,
+    help="Minimum text matches to skip vector search (default: 3)",
+)
+@click.option(
+    "--vector",
+    is_flag=True,
+    help="Force vector search",
+)
+@click.option(
+    "--llm",
+    is_flag=True,
+    help="Force LLM-assisted search (after 2 unsatisfactory searches)",
+)
+@click.option(
+    "--verbose", "-v", is_flag=True, help="Enable verbose logging"
+)
+def search(
+    query: tuple[str],
+    db: Optional[str],
+    limit: int,
+    threshold: int,
+    vector: bool,
+    llm: bool,
+    verbose: bool,
+) -> None:
+    """Search indexed photos using natural language.
+
+    Examples:
+
+        albumind search "beach sunset"
+
+        albumind search --db ~/photos/albumind.db "birthday party"
+
+        albumind search --limit 10 "mountain hiking"
+    """
+    _setup_logging(verbose)
+    from albumind.search import SearchEngine
+
+    config = load_config()
+    db_path = db or config.indexing.db_path
+    query_str = " ".join(query)
+
+    if not Path(db_path).exists():
+        click.echo(
+            f"❌ 数据库文件 \"{db_path}\" 不存在。",
+            err=True,
+        )
+        click.echo("   请先运行 `albumind index` 创建索引数据库。")
+        sys.exit(2)
+
+    engine = SearchEngine(db_path)
+
+    # Show CLIP warning if not available and vector/llm requested
+    if (vector or llm) and not engine.clip_available:
+        click.echo(
+            "⚠️  警告: CLIP 模型未安装，仅支持文本搜索。",
+            err=True,
+        )
+        click.echo(
+            "   安装方法: pip install open-clip-torch torch",
+            err=True,
+        )
+        if vector:
+            vector = False
+
+    results = engine.search(
+        query=query_str,
+        limit=limit,
+        threshold=threshold,
+        force_vector=vector,
+        force_llm=llm,
+    )
+
+    # Display results
+    search_type_label = {
+        "text": "文本搜索",
+        "vector": "语义搜索",
+        "hybrid": "混合搜索",
+    }.get(results.search_type, results.search_type)
+
+    click.echo(
+        f"\n搜索结果 \"{query_str}\""
+        f" (找到 {results.total_count} 张照片, "
+        f"{results.duration_ms:.0f}ms, "
+        f"{search_type_label})"
+    )
+
+    if not results.results:
+        click.echo("未找到匹配的照片。")
+        click.echo("建议尝试其他关键词")
+        if engine.clip_available:
+            click.echo("或使用 --vector 启用语义搜索。")
+        click.echo()
+        engine.close()
+        sys.exit(0)
+
+    # Tabular results display
+    header_top = (
+        "───┬──────────────────────┬──────────────────────────┬"
+        "──────────┬──────────┬──────"
+    )
+    click.echo(header_top)
+    header_cols = (
+        " # │ 文件名              │ 描述                     │"
+        " 场景     │ 标签     │ 匹配度"
+    )
+    click.echo(header_cols)
+    header_sep = (
+        "───┼──────────────────────┼──────────────────────────┼"
+        "──────────┼──────────┼──────"
+    )
+    click.echo(header_sep)
+
+    for r in results.results:
+        score_pct = min(100, int(r.score * 100))
+        tags_str = ", ".join(r.tags[:3])
+        if len(r.tags) > 3:
+            tags_str += "..."
+        name = r.file_name
+        if len(name) > 20:
+            name = name[:17] + "..."
+        caption = r.caption_short
+        if len(caption) > 24:
+            caption = caption[:21] + "..."
+        scene = r.scene[:8] if r.scene else ""
+
+        click.echo(
+            f" {r.rank:>2}│ {name:<20}│ {caption:<24}│"
+            f" {scene:<8}│ {tags_str:<8}│ {score_pct:>3}%"
+        )
+
+    footer = (
+        "───┴──────────────────────┴──────────────────────────┴"
+        "──────────┴──────────┴──────"
+    )
+    click.echo(footer)
+
+    # Interactive: open photo by number
+    click.echo()
+    while True:
+        choice = click.prompt(
+            "输入照片编号打开 (0 = 退出)",
+            type=int,
+            default=0,
+            show_default=False,
+        )
+        if choice == 0:
+            break
+        if 1 <= choice <= len(results.results):
+            selected = results.results[choice - 1]
+            if engine.open_photo(selected.file_path):
+                click.echo(f"已打开: {selected.file_name}")
+            else:
+                click.echo(
+                    f"❌ 无法打开文件: {selected.file_name}"
+                )
+        else:
+            click.echo(
+                f"无效编号，请输入 1-{len(results.results)} 或 0 退出"
+            )
+
+    engine.close()
+    sys.exit(0)
+
+
 if __name__ == "__main__":
     cli()

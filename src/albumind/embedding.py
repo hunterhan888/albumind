@@ -88,3 +88,47 @@ def generate_embedding(image_path: str) -> Optional[bytes]:
             e,
         )
         return None
+
+
+def embed_query(query: str) -> Optional[bytes]:
+    """Generate a CLIP text embedding for a search query.
+
+    Args:
+        query: Text query string.
+
+    Returns:
+        2048 bytes (512 × float32, little-endian) query embedding,
+        or None if the model fails to load.
+    """
+    try:
+        model, _ = _load_model()
+        import torch
+        import open_clip
+    except ImportError:
+        logger.warning(
+            "CLIP text embedding unavailable (open-clip not installed)"
+        )
+        return None
+    except Exception as e:
+        logger.error("Failed to load CLIP model: %s", e)
+        return None
+
+    try:
+        tokenizer = open_clip.get_tokenizer(_MODEL_NAME)
+        text_tokens = tokenizer([query])
+
+        with torch.no_grad():
+            embedding = model.encode_text(text_tokens)
+
+        # Normalize the embedding
+        embedding = embedding / embedding.norm(dim=-1, keepdim=True)
+
+        # Convert to bytes (512 × float32, little-endian)
+        return embedding[0].cpu().numpy().tobytes()
+
+    except Exception as e:
+        logger.error(
+            "Failed to generate query embedding: %s",
+            e,
+        )
+        return None
