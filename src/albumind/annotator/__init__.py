@@ -56,10 +56,17 @@ class Annotation(BaseModel):
     @field_validator("tags")
     @classmethod
     def tag_count(cls, v: list[str]) -> list[str]:
-        if len(v) < 6 or len(v) > 18:
+        if len(v) < 3:
             raise ValueError(
-                f"tags must have 6-18 items, got {len(v)}"
+                f"tags must have at least 3 items, got {len(v)}"
             )
+        if len(v) > 25:
+            # Truncate to 25 with a warning, don't fail
+            import logging
+            logging.getLogger(__name__).warning(
+                "tags truncated from %d to 25 items", len(v)
+            )
+            return v[:25]
         return v
 
 
@@ -81,22 +88,21 @@ class AnnotationPrompt:
     """Builds the annotation prompt for multimodal LLMs."""
 
     SYSTEM_PROMPT = (
-        "You are a photo annotation assistant. Analyze the photo "
-        "and output valid JSON only, with no markdown formatting "
-        "or code fences."
+        "你是照片标注助手。分析照片并用中文输出，"
+        "只输出有效的 JSON，不要包含 markdown 格式或代码块。"
     )
 
-    USER_PROMPT = """Describe this photo. Output a JSON object with exactly these fields:
+    USER_PROMPT = """用中文描述这张照片。输出一个 JSON 对象，字段如下：
 {{
-  "caption_short": "one-line summary (≤15 words)",
-  "caption_long": "2-4 sentence detailed description",
-  "scene": "scene classification (e.g., outdoor/indoor/street/office/kitchen)",
-  "tags": ["6-18 semantic tags"],
-  "main_subjects": ["main subjects in the photo"],
-  "activities": ["activities being performed"],
-  "style_labels": ["style tags (e.g., screenshot, B&W, HDR, portrait)"],
-  "quality_flags": ["quality issues (e.g., blurry, overexposed, underexposed)"],
-  "people_count": <integer number of people detected (0 if none)>
+  "caption_short": "一句话摘要（≤15字）",
+  "caption_long": "2-4句详细描述",
+  "scene": "场景分类（如：户外/室内/街道/办公室/厨房/公园等）",
+  "tags": ["6-18个语义标签"],
+  "main_subjects": ["照片中的主要主体"],
+  "activities": ["正在进行的活动"],
+  "style_labels": ["风格标签（如：截图、黑白、HDR、人像等）"],
+  "quality_flags": ["质量问题（如：模糊、过曝、欠曝等）"],
+  "people_count": <检测到的人数（没有则为0）>
 }}"""
 
 

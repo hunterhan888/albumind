@@ -68,7 +68,7 @@ def _resolve_provider_api_key(
         return provider_config.api_key
 
     env_map = {
-        "qwen": "DASHSCOPE_API_KEY",
+        "qwen": "OPENROUTER_API_KEY",
         "kimi": "MOONSHOT_API_KEY",
         "minimax": "MINIMAX_API_KEY",
         "local": None,
@@ -83,8 +83,8 @@ def _default_providers() -> dict[str, dict[str, str]]:
     """Return default provider configurations."""
     return {
         "qwen": {
-            "model": "qwen3-vl-plus",
-            "base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1",
+            "model": "qwen/qwen3-vl-8b-instruct",
+            "base_url": "https://openrouter.ai/api/v1",
         },
         "kimi": {
             "model": "kimi-k2.6",

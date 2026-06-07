@@ -475,15 +475,15 @@ class SearchEngine:
             import httpx
             import os
 
-            api_key = os.environ.get("DASHSCOPE_API_KEY")
+            api_key = os.environ.get("OPENROUTER_API_KEY")
             if not api_key:
                 logger.warning(
-                    "DASHSCOPE_API_KEY not set, skipping LLM fallback"
+                    "OPENROUTER_API_KEY not set, skipping LLM fallback"
                 )
                 return []
 
             payload = {
-                "model": "qwen3-vl-plus",
+                "model": "qwen/qwen3-vl-8b-instruct",
                 "messages": [
                     {
                         "role": "user",
@@ -496,8 +496,7 @@ class SearchEngine:
 
             with httpx.Client(timeout=30.0) as client:
                 response = client.post(
-                    "https://dashscope.aliyuncs.com/compatible-mode/v1/"
-                    "chat/completions",
+                    "https://openrouter.ai/api/v1/chat/completions",
                     headers={
                         "Authorization": f"Bearer {api_key}",
                         "Content-Type": "application/json",

@@ -13,8 +13,8 @@ source .venv/bin/activate
 uv pip install -e ".[dev]"
 uv pip install -e ".[heic]"  # HEIC/HEIF 支持（可选）
 
-# 设置 API Key（默认使用 Qwen/DashScope）
-export DASHSCOPE_API_KEY="sk-..."
+# 设置 API Key（默认使用 Qwen/OpenRouter）
+export OPENROUTER_API_KEY="sk-..."
 
 # 或者使用其他 Provider
 # export MOONSHOT_API_KEY="sk-..."  # Kimi
@@ -68,7 +68,7 @@ Output:
 
 | Provider | 模型 | API Key | 类型 |
 |----------|------|---------|------|
-| **Qwen** (默认) ⭐ | `qwen3-vl-plus` | `DASHSCOPE_API_KEY` | 云端 (DashScope) |
+| **Qwen** (默认) ⭐ | `qwen/qwen3-vl-8b-instruct` | `OPENROUTER_API_KEY` | 云端 (OpenRouter) |
 | Kimi | `kimi-k2.6` | `MOONSHOT_API_KEY` | 云端 (Moonshot) |
 | MiniMax | `MiniMax-VL-01` | `MINIMAX_API_KEY` | 云端 |
 | Local | `qwen2-vl:7b` | 无需 | 本地 (Ollama) |
@@ -82,9 +82,9 @@ Output:
 default_provider = "qwen"
 
 [llm.providers.qwen]
-api_key = "${DASHSCOPE_API_KEY}"
-model = "qwen3-vl-plus"
-base_url = "https://dashscope.aliyuncs.com/compatible-mode/v1"
+api_key = "${OPENROUTER_API_KEY}"
+model = "qwen/qwen3-vl-8b-instruct"
+base_url = "https://openrouter.ai/api/v1"
 
 [indexing]
 batch_size = 1

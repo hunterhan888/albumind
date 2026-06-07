@@ -18,8 +18,8 @@ source .venv/bin/activate
 # Install dependencies
 uv pip install -e ".[dev]"
 
-# Export API key for default provider (Qwen/DashScope)
-export DASHSCOPE_API_KEY="sk-..."
+# Export API key for default provider (Qwen/OpenRouter)
+export OPENROUTER_API_KEY="sk-..."
 
 # Or use alternatives:
 # export MOONSHOT_API_KEY="sk-..."

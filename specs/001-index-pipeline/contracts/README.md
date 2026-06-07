@@ -37,9 +37,9 @@ class Annotator(Protocol):
 ### Provider Implementations
 
 **QwenProvider** (`src/annotator/providers/qwen.py`) ⭐ **Default**:
-- API base: `https://dashscope.aliyuncs.com/compatible-mode/v1` (OpenAI-compatible)
-- Auth: `DASHSCOPE_API_KEY` env var
-- Model: `qwen3-vl-plus` (or configurable)
+- API base: `https://openrouter.ai/api/v1` (OpenAI-compatible)
+- Auth: `OPENROUTER_API_KEY` env var
+- Model: `qwen/qwen3-vl-8b-instruct` (or configurable)
 - Endpoint: `POST /v1/chat/completions` (OpenAI-compatible)
 - Response format: OpenAI chat completion with JSON mode
 
@@ -66,21 +66,21 @@ class Annotator(Protocol):
 ### Annotation Prompt Contract
 
 ```
-System: You are a photo annotation assistant. Analyze the photo and output
-valid JSON only, with no markdown formatting or code fences.
+System: 你是照片标注助手。分析照片并用中文输出，
+只输出有效的 JSON，不要包含 markdown 格式或代码块。
 
 User: [image]
-Describe this photo. Output a JSON object with exactly these fields:
+用中文描述这张照片。输出一个 JSON 对象，字段如下：
 {
-  "caption_short": "one-line summary (≤15 words)",
-  "caption_long": "2-4 sentence detailed description",
-  "scene": "scene classification (e.g., outdoor/indoor/street/office/kitchen)",
-  "tags": ["6-18 semantic tags"],
-  "main_subjects": ["main subjects in the photo"],
-  "activities": ["activities being performed"],
-  "style_labels": ["style tags (e.g., screenshot, B&W, HDR, portrait)"],
-  "quality_flags": ["quality issues (e.g., blurry, overexposed, underexposed)"],
-  "people_count": <integer number of people detected (0 if none)>
+  "caption_short": "一句话摘要（≤15字）",
+  "caption_long": "2-4句详细描述",
+  "scene": "场景分类（如：户外/室内/街道/办公室/厨房/公园等）",
+  "tags": ["6-18个语义标签"],
+  "main_subjects": ["照片中的主要主体"],
+  "activities": ["正在进行的活动"],
+  "style_labels": ["风格标签（如：截图、黑白、HDR、人像等）"],
+  "quality_flags": ["质量问题（如：模糊、过曝、欠曝等）"],
+  "people_count": <检测到的人数（没有则为0）>
 }
 ```
 
@@ -142,9 +142,9 @@ Location: `~/.config/albumind/config.toml` or `./albumind.toml`
 default_provider = "qwen"
 
 [llm.providers.qwen]
-api_key = "${DASHSCOPE_API_KEY}"  # Env var substitution
-model = "qwen3-vl-plus"
-base_url = "https://dashscope.aliyuncs.com/compatible-mode/v1"
+api_key = "${OPENROUTER_API_KEY}"  # Env var substitution
+model = "qwen/qwen3-vl-8b-instruct"
+base_url = "https://openrouter.ai/api/v1"
 
 [llm.providers.kimi]
 api_key = "${MOONSHOT_API_KEY}"

@@ -24,9 +24,9 @@ logger = logging.getLogger(__name__)
 
 # Default configuration
 DEFAULT_BASE_URL = (
-    "https://dashscope.aliyuncs.com/compatible-mode/v1"
+    "https://openrouter.ai/api/v1"
 )
-DEFAULT_MODEL = "qwen3-vl-plus"
+DEFAULT_MODEL = "qwen/qwen3-vl-8b-instruct"
 
 
 class QwenProvider:
@@ -44,10 +44,10 @@ class QwenProvider:
         model: str = DEFAULT_MODEL,
         base_url: str = DEFAULT_BASE_URL,
     ):
-        self.api_key = api_key or os.environ.get("DASHSCOPE_API_KEY", "")
+        self.api_key = api_key or os.environ.get("OPENROUTER_API_KEY", "")
         if not self.api_key:
             raise ValueError(
-                "DASHSCOPE_API_KEY not set. "
+                "OPENROUTER_API_KEY not set. "
                 "Set the environment variable or configure it "
                 "in albumind.toml."
             )
@@ -126,14 +126,15 @@ class QwenProvider:
 
             if response.status_code == 401:
                 raise AnnotationError(
-                    "Authentication failed. Check DASHSCOPE_API_KEY.",
+                    "Authentication failed. Check OPENROUTER_API_KEY.",
                     provider=self.provider_name,
                     retryable=False,
                 )
 
             if response.status_code == 429:
                 raise AnnotationError(
-                    f"Rate limited (429). Response: {response.text[:200]}",
+                    f"Rate limited (429). Add credits at openrouter.ai. "
+                    f"Response: {response.text[:200]}",
                     provider=self.provider_name,
                     retryable=True,
                 )

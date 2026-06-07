@@ -18,23 +18,10 @@ from albumind.models import (
 
 
 def _dict_factory(cursor: sqlite3.Cursor, row: sqlite3.Row) -> dict:
-    """Convert SQLite row to dict, handling None JSON fields."""
+    """Convert SQLite row to dict."""
     result = {}
     for idx, col in enumerate(cursor.description):
-        value = row[idx]
-        # Try parsing JSON strings back to lists for display
-        if isinstance(value, str) and col[0] in (
-            "tags",
-            "main_subjects",
-            "activities",
-            "style_labels",
-            "quality_flags",
-        ):
-            try:
-                value = json.loads(value)
-            except (json.JSONDecodeError, TypeError):
-                pass
-        result[col[0]] = value
+        result[col[0]] = row[idx]
     return result
 
 

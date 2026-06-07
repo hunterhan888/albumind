@@ -144,8 +144,8 @@ verify final summary matches expected counts.
   to the album-assetizer schema defined in the project constitution
 - **FR-006**: System MUST support configurable LLM provider (cloud API or local
   model) via a configuration file or environment variables; default provider
-  is Qwen (DashScope, model qwen3-vl-plus), with Kimi and MiniMax as
-  alternative options
+  is Qwen (OpenRouter, model qwen/qwen3-vl-8b-instruct), with Kimi and
+  MiniMax as alternative options
 - **FR-007**: System MUST track which photos have been indexed (by file hash
   and path) to support resume after interruption AND auto-detect new/changed
   photos on subsequent runs
@@ -188,8 +188,8 @@ verify final summary matches expected counts.
 - Dev/test uses a curated set of ~100 photos; scaling to larger libraries is
   deferred until Phase 2 validates the search hypothesis
 - Phase 1 runs as a CLI tool (no GUI required)
-- Phase 1 uses cloud LLM APIs during prototyping (Qwen / DashScope as the default
-  provider due to best-in-class Chinese multimodal capability and low cost);
+- Phase 1 uses cloud LLM APIs during prototyping (Qwen / OpenRouter as the
+  default provider, model qwen/qwen3-vl-8b-instruct, at ~$0.08/M input tokens);
   Kimi and MiniMax are available as alternatives
 - HEIC/HEIF support may require additional dependencies; fallback formats are
   JPEG and PNG

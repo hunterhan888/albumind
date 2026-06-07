@@ -24,6 +24,9 @@ Thumbs.db
 .env
 .env.*
 
+# Project config (contains API keys)
+albumind.toml
+
 # Project specific
 *.db
 *.db-journal
