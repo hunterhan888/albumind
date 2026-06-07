@@ -1,10 +1,11 @@
 <!-- SPECKIT START -->
 For additional context about technologies to be used, project structure,
 shell commands, and other important information, read the current plan
-at specs/002-search-cli/plan.md. This is Phase 2 (Search CLI) of the
-Albumind project — a natural language photo search CLI that extends the
-Phase 1 index pipeline. Key files:
-- specs/002-search-cli/spec.md (feature specification)
-- specs/002-search-cli/plan.md (implementation plan)
-- src/albumind/ (Python codebase from Phase 1)
+at specs/003-web-ui/plan.md. This is Phase 3 (Web UI) of the Albumind
+project — a FastAPI web interface for the search engine built in Phase 2.
+Key files:
+- specs/003-web-ui/spec.md (feature specification)
+- specs/003-web-ui/plan.md (implementation plan)
+- src/albumind/web/ (web application code)
+- src/albumind/search.py (existing SearchEngine from Phase 2)
 <!-- SPECKIT END -->
