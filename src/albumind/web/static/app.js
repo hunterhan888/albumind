@@ -314,6 +314,7 @@ function showSearchView(q) { hide(galleryEl); show(resultsEl); searchQueryText.t
 const _origSearch = doSearch;
 doSearch = function(q) { if (!q || !q.trim()) return; showSearchView(q); _origSearch(q); };
 searchQueryClose.addEventListener('click', showGallery);
+searchInput.addEventListener('input', function() { if (!this.value) showGallery(); });
 searchInput.addEventListener('search', function() { if (!this.value) showGallery(); });
 
 // ====== Init ======
