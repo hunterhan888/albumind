@@ -126,6 +126,7 @@ async def search(
         "results": [
             {
                 "rank": r.rank,
+                "id": r.photo_id,
                 "file_name": r.file_name,
                 "photo_url": f"/api/photos/{r.file_path}",
                 "caption_short": r.caption_short,

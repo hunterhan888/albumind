@@ -36,6 +36,7 @@ class SearchResult:
     """A single matching photo with relevance information."""
 
     rank: int
+    photo_id: int
     file_path: str
     file_name: str
     caption_short: str
@@ -398,6 +399,7 @@ class SearchEngine:
 
         return SearchResult(
             rank=rank,
+            photo_id=row.get("id", 0),
             file_path=file_path,
             file_name=file_name,
             caption_short=row.get("caption_short") or "",
