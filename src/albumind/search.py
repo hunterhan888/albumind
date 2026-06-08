@@ -84,11 +84,11 @@ class SearchEngine:
                 import open_clip  # noqa: F401
                 import torch  # noqa: F401
                 self._clip_available = True
-            except ImportError:
+            except Exception:
                 self._clip_available = False
                 logger.warning(
-                    "CLIP not available. Install open-clip-torch and torch "
-                    "for vector search support."
+                    "CLIP not available. Vector search disabled. "
+                    "Text search still works."
                 )
         return self._clip_available
 

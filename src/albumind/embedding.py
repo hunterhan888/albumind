@@ -35,15 +35,28 @@ def _load_model():
             "generation. Install with: pip install open-clip-torch torch"
         ) from e
 
-    logger.info(
-        "Loading CLIP model: %s (dataset: %s)", _MODEL_NAME, _DATASET_NAME
-    )
-    _model, _, _preprocess = open_clip.create_model_and_transforms(
-        _MODEL_NAME, pretrained=_DATASET_NAME
-    )
-    _model.eval()
-    logger.info("CLIP model loaded successfully")
-    return _model, _preprocess
+    try:
+        logger.info(
+            "Loading CLIP model: %s (dataset: %s)",
+            _MODEL_NAME, _DATASET_NAME
+        )
+        _model, _, _preprocess = open_clip.create_model_and_transforms(
+            _MODEL_NAME, pretrained=_DATASET_NAME
+        )
+        _model.eval()
+        logger.info("CLIP model loaded successfully")
+        return _model, _preprocess
+    except Exception as e:
+        logger.error(
+            "Failed to load CLIP model: %s. "
+            "Vector search will be unavailable. "
+            "Try: pip install 'numpy<2'",
+            e,
+        )
+        raise ImportError(
+            f"CLIP model loading failed: {e}. "
+            f"Try: pip install 'numpy<2'"
+        ) from e
 
 
 def generate_embedding(image_path: str) -> Optional[bytes]:
