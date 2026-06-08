@@ -121,23 +121,27 @@ function initVoice() {
 
 // ====== Gallery Pagination ======
 let currentPage = 1, totalPages = 1;
+let photoIds = [];  // all loaded photo IDs for prev/next navigation
 const PS = 20;
 
 async function loadGallery(page) {
   show(galleryLoading); hide(galleryEmpty); hide(galleryError);
   galleryGrid.innerHTML = '';
+  photoIds = [];
   try {
     const r = await fetch(`/api/photos?page=${page}&page_size=${PS}`);
     const d = await r.json();
     hide(galleryLoading); totalPages = Math.max(1, d.total_pages);
     if (d.total===0) { show(galleryEmpty); hide(galleryPagination); return; }
     for (const p of d.photos) {
+      photoIds.push(p.id);
       const card = document.createElement('div'); card.className = 'photo-card';
       card.innerHTML = `<img src="${escapeHtml(p.photo_url)}" alt="${escapeHtml(p.caption_short)}" loading="lazy"
         onerror="this.innerHTML='<p style=padding:40px;text-align:center>📷</p>'" />
         <div class="card-body"><div class="card-caption">${escapeHtml(p.caption_short)}</div>
         <div class="card-meta"><span class="card-scene">${escapeHtml(p.scene)}</span></div></div>`;
-      card.addEventListener('click', () => openPhotoPreview(p.id));
+      const idx = photoIds.length - 1;
+      card.addEventListener('click', () => openPhotoPreviewByIdx(idx));
       galleryGrid.appendChild(card);
     }
     renderPagination(); show(galleryPagination);
@@ -163,8 +167,16 @@ function goToPage(n) { if(n<1||n>totalPages||n===currentPage) return; currentPag
 pagePrev.addEventListener('click',()=>goToPage(currentPage-1));
 pageNext.addEventListener('click',()=>goToPage(currentPage+1));
 
-// ====== Photo Preview with Metadata ======
-let currentPhotoId = null, currentTags = [];
+// ====== Photo Preview with Metadata & Prev/Next ======
+let currentPhotoId = null, currentTags = [], currentIdx = 0;
+const navPrev = document.getElementById('modal-prev');
+const navNext = document.getElementById('modal-next');
+
+function openPhotoPreviewByIdx(idx) {
+  if (idx < 0 || idx >= photoIds.length) return;
+  currentIdx = idx;
+  openPhotoPreview(photoIds[idx]);
+}
 
 async function openPhotoPreview(id) {
   try {
@@ -185,9 +197,15 @@ async function openPhotoPreview(id) {
     metaTaken.textContent = p.taken_at||'—';
     metaGps.textContent = (p.gps_lat&&p.gps_lng) ? `${p.gps_lat}, ${p.gps_lng}` : '—';
     metaSaveStatus.textContent = '';
+    // Show/hide nav arrows
+    navPrev.style.display = currentIdx > 0 ? 'flex' : 'none';
+    navNext.style.display = currentIdx < photoIds.length - 1 ? 'flex' : 'none';
     show(modal); document.body.style.overflow='hidden';
   } catch(_) {}
 }
+
+navPrev.addEventListener('click', (e) => { e.stopPropagation(); openPhotoPreviewByIdx(currentIdx - 1); });
+navNext.addEventListener('click', (e) => { e.stopPropagation(); openPhotoPreviewByIdx(currentIdx + 1); });
 
 function renderTags() {
   metaTags.innerHTML = currentTags.map((t,i)=>`<span class="meta-tag-item">${escapeHtml(t)}<span class="tag-remove" data-i="${i}">×</span></span>`).join('');
