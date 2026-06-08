@@ -271,12 +271,69 @@ class SearchEngine:
                 cross_rows = self.storage.conn.execute(
                     sql2, cross_params
                 ).fetchall()
+            else:
+                cross_rows = []
 
-                # Merge: exact → same-field char → cross-field char
-                return exact_rows + char_rows + cross_rows
+            # Step 4: Partial character match — fetch all photos matching
+            # any single character, then count matches in Python.
+            # Requires at least ceil(N/2) characters to appear.
+            # Handles queries where some chars don't exist in corpus.
+            collected = exact_rows + char_rows + cross_rows
+            collected_ids = set(r["id"] for r in collected)
 
-            # Return exact matches first, then character-level matches
-            return exact_rows + char_rows
+            if remaining > len(collected) and len(cjk_terms) >= 2:
+                min_match = max(1, (len(cjk_terms) + 1) // 2)
+
+                # Build one big OR: any field matches any character
+                single_likes = []
+                partial_params = []
+                for t in cjk_terms:
+                    for f in fields:
+                        single_likes.append(f"{f} LIKE ?")
+                        partial_params.append(f"%{t}%")
+
+                any_clause = " OR ".join(single_likes)
+
+                if collected_ids:
+                    placeholders = ",".join("?" for _ in collected_ids)
+                    any_clause = (
+                        f"({any_clause}) AND id NOT IN ({placeholders})"
+                    )
+                    for eid in collected_ids:
+                        partial_params.append(eid)
+
+                rem3 = remaining - len(collected)
+                # Fetch MORE than needed, then filter by match count
+                generous_limit = rem3 * 5 + 20
+                sql3 = (
+                    f"SELECT * FROM photos WHERE {any_clause} "
+                    f"LIMIT ?"
+                )
+                partial_params.append(generous_limit)
+                candidate_rows = self.storage.conn.execute(
+                    sql3, partial_params
+                ).fetchall()
+
+                # Count matches per photo in Python
+                def count_matches(row):
+                    text = " ".join(str(row.get(f, "")) for f in fields)
+                    return sum(1 for t in cjk_terms if t in text)
+
+                scored = [
+                    (r, count_matches(r)) for r in candidate_rows
+                ]
+                scored = [
+                    (r, c) for r, c in scored if c >= min_match
+                ]
+                scored.sort(key=lambda x: -x[1])
+
+                partial_rows = [
+                    dict(r, _match_count=c) for r, c in scored[:rem3]
+                ]
+
+                return collected + partial_rows
+
+            return collected
 
         else:
             # For English queries: use FTS5 with BM25 ranking
@@ -386,10 +443,20 @@ class SearchEngine:
 
         # Stage 1: FTS5 text search
         text_rows = self._fts_search(sanitized, limit)
+        # Determine total CJK chars for partial match scoring
+        _cjk_count = sum(
+            1 for c in sanitized if "\u4e00" <= c <= "\u9fff"
+        ) if any(
+            "\u4e00" <= c <= "\u9fff" for c in sanitized
+        ) else 0
         text_results = [
             self._result_from_row(
                 row, i + 1,
-                score=max(0.0, 1.0 + float(row.get("fts_rank", 0))),
+                score=max(0.0, min(1.0, (
+                    float(row.get("_match_count", 1))
+                    / max(_cjk_count, 1)
+                ))) if row.get("_match_count") is not None
+                else max(0.0, 1.0 + float(row.get("fts_rank", 0))),
                 search_type="text",
             )
             for i, row in enumerate(text_rows)
