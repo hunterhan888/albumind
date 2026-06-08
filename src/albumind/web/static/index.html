@@ -24,7 +24,6 @@
         />
         <button id="mic-btn" title="语音输入" aria-label="语音输入">🎤</button>
         <button id="search-btn">搜索</button>
-        <button id="back-btn" class="back-btn hidden">← 首页</button>
       </div>
       <div id="examples">
         <span class="example" data-query="海滩">海滩</span>
@@ -39,6 +38,11 @@
         <span class="divider">•</span>
         <span class="example" data-query="美食">美食</span>
       </div>
+    </div>
+
+    <div id="search-query-tag" class="search-query-tag hidden">
+      <span id="search-query-text"></span>
+      <button id="search-query-close" class="query-close-btn" aria-label="关闭搜索">×</button>
     </div>
 
     <div id="status-bar"></div>

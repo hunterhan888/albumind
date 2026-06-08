@@ -3,8 +3,10 @@
 // ====== DOM ======
 const searchInput = document.getElementById('search-input');
 const searchBtn = document.getElementById('search-btn');
-const backBtn = document.getElementById('back-btn');
 const micBtn = document.getElementById('mic-btn');
+const searchQueryTag = document.getElementById('search-query-tag');
+const searchQueryText = document.getElementById('search-query-text');
+const searchQueryClose = document.getElementById('search-query-close');
 const resultsGrid = document.getElementById('results-grid');
 const emptyState = document.getElementById('empty-state');
 const loadingEl = document.getElementById('loading');
@@ -61,14 +63,14 @@ async function doSearch(query) {
     const r = await fetch(`/api/search?${new URLSearchParams({q:query.trim(), limit:20})}`);
     const d = await r.json();
     hide(loadingEl); searchBtn.disabled = false;
-    if (!r.ok) { showError(d.detail||'搜索失败'); return; }
-    if (d.total === 0) { showEmpty('未找到匹配的照片。'); setStatus(''); return; }
+    if (!r.ok) { showError(d.detail||'搜索失败'); hide(searchQueryTag); return; }
+    if (d.total === 0) { showEmpty('未找到匹配的照片。'); setStatus(''); hide(searchQueryTag); return; }
     renderResults(d);
     const t = d.search_type === 'text' ? '文本' : d.search_type === 'vector' ? '语义' : '混合';
     setStatus(`找到 ${d.total} 张照片 (${d.duration_ms}ms, ${t}搜索)`);
   } catch (_) {
     hide(loadingEl); searchBtn.disabled = false;
-    showError('连接失败，请确认服务器正在运行。');
+    showError('连接失败，请确认服务器正在运行。'); hide(searchQueryTag);
   }
 }
 
@@ -307,11 +309,11 @@ searchInput.addEventListener('keydown', e => { if (e.key==='Enter') doSearch(sea
 examples.forEach(el => el.addEventListener('click', () => { searchInput.value=el.dataset.query; doSearch(el.dataset.query); }));
 
 // ====== View Toggle ======
-function showGallery() { show(galleryEl); hide(resultsEl); hide(backBtn); searchInput.value=''; }
-function showSearchView() { hide(galleryEl); show(resultsEl); show(backBtn); }
+function showGallery() { show(galleryEl); hide(resultsEl); hide(searchQueryTag); searchInput.value=''; }
+function showSearchView(q) { hide(galleryEl); show(resultsEl); searchQueryText.textContent = q; show(searchQueryTag); }
 const _origSearch = doSearch;
-doSearch = function(q) { if (!q || !q.trim()) return; showSearchView(); _origSearch(q); };
-backBtn.addEventListener('click', showGallery);
+doSearch = function(q) { if (!q || !q.trim()) return; showSearchView(q); _origSearch(q); };
+searchQueryClose.addEventListener('click', showGallery);
 searchInput.addEventListener('search', function() { if (!this.value) showGallery(); });
 
 // ====== Init ======

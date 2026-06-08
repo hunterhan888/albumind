@@ -118,20 +118,48 @@ main {
 #search-btn:hover { background: var(--accent-hover); }
 #search-btn:disabled { opacity: 0.5; cursor: not-allowed; }
 
-.back-btn {
-  background: none;
-  border: none;
-  color: var(--accent);
-  font-size: 0.85rem;
+.search-query-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: var(--accent);
+  color: white;
+  padding: 6px 10px 6px 14px;
+  border-radius: 20px;
+  font-size: 0.88rem;
   font-weight: 500;
-  padding: 8px 10px;
-  cursor: pointer;
-  border-radius: var(--radius-sm);
-  transition: background var(--transition);
-  white-space: nowrap;
+  max-width: 640px;
+  margin: 0 auto 12px;
+  box-shadow: 0 1px 6px rgba(0,113,227,0.2);
+  transition: opacity 0.15s ease;
 }
 
-.back-btn:hover { background: var(--bg); }
+#search-query-text {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.query-close-btn {
+  background: rgba(255,255,255,0.2);
+  color: white;
+  border: none;
+  border-radius: 50%;
+  width: 20px;
+  height: 20px;
+  font-size: 0.85rem;
+  line-height: 1;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  transition: background 0.15s;
+}
+
+.query-close-btn:hover {
+  background: rgba(255,255,255,0.4);
+}
 
 /* Example queries */
 #examples {
