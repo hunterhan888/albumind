@@ -235,27 +235,32 @@ async def voice_to_text(req: VoiceRequest) -> dict:
     import json as json_mod
     import asyncio
 
-    # Convert browser audio (WebM) to WAV using ffmpeg
-    try:
-        proc = subprocess.run(
-            ["ffmpeg", "-y", "-i", "pipe:0",
-             "-acodec", "pcm_s16le", "-ac", "1", "-ar", "16000",
-             "-f", "wav", "pipe:1"],
-            input=audio_bytes,
-            capture_output=True,
-            timeout=10,
-        )
-        if proc.returncode == 0 and len(proc.stdout) > 44:
-            audio_bytes = proc.stdout
-        else:
-            logger.warning(
-                "ffmpeg conversion failed: %s",
-                proc.stderr.decode()[:100],
-            )
-    except Exception as e:
-        logger.warning("Audio conversion error: %s", e)
+    # Convert browser audio to WAV using ffmpeg
+    # Try multiple input format options for robustness
+    converted = None
+    for fmt in [None, "webm", "matroska", "ogg"]:
+        try:
+            cmd = ["ffmpeg", "-y"]
+            if fmt:
+                cmd += ["-f", fmt]
+            cmd += ["-i", "pipe:0",
+                    "-acodec", "pcm_s16le", "-ac", "1", "-ar", "16000",
+                    "-f", "wav", "pipe:1"]
+            proc = subprocess.run(cmd, input=audio_bytes,
+                                  capture_output=True, timeout=10)
+            if proc.returncode == 0 and len(proc.stdout) > 44:
+                converted = proc.stdout
+                logger.info("Audio converted with fmt=%s", fmt or "auto")
+                break
+        except Exception:
+            continue
 
-    ws_url = vc.api_url or "wss://openspeech.bytedance.com/api/v3/sauc/bigmodel_nostream"
+    if converted:
+        audio_bytes = converted
+    else:
+        logger.warning("All ffmpeg conversion attempts failed")
+
+    ws_url = vc.api_url or "wss://openspeech.bytedance.com/api/v3/sauc/bigmodel_async"
     reqid = str(uuid.uuid4())
     seq = 1
 
