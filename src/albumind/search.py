@@ -113,53 +113,96 @@ class SearchEngine:
 
         return query
 
+    @staticmethod
+    def _has_cjk(text: str) -> bool:
+        """Check if text contains any CJK characters."""
+        for c in text:
+            cp = ord(c)
+            if (0x2E80 <= cp <= 0x2EFF or 0x3000 <= cp <= 0x303F or
+                0x3040 <= cp <= 0x309F or 0x30A0 <= cp <= 0x30FF or
+                0x3400 <= cp <= 0x4DBF or 0x4E00 <= cp <= 0x9FFF or
+                0xF900 <= cp <= 0xFAFF or 0xFF00 <= cp <= 0xFFEF or
+                0x20000 <= cp <= 0x2FFFF):
+                return True
+        return False
+
     def _fts_search(
         self, query: str, limit: int = DEFAULT_LIMIT
     ) -> list[dict[str, Any]]:
-        """Run FTS5 full-text search against the photos_fts table.
+        """Search photos using FTS5 (for English) or LIKE (for CJK).
 
-        Uses SQLite FTS5 MATCH with BM25 ranking.
-        For AND logic, prepend '+' to each search term.
-        Falls back to LIKE search if FTS5 query fails (e.g., stop words).
-
-        Args:
-            query: Sanitized search query.
-            limit: Maximum number of results.
-
-        Returns:
-            List of dicts with photo data and FTS5 rank.
+        SQLite FTS5 unicode61 tokenizer has unreliable CJK support
+        on some versions. For CJK-heavy queries, we use LIKE with AND
+        logic across caption, tags, scene, and subjects fields.
+        For English/Latin queries, FTS5 with BM25 ranking is used.
         """
         if not self.storage.conn:
             raise RuntimeError("Database not initialized")
 
-        # Build FTS5 query with AND logic: +term1 +term2
-        terms = query.split()
-        fts5_query = " ".join(f"+{term}" for term in terms if term)
-
-        if not fts5_query:
+        terms = [t for t in query.split() if t]
+        if not terms:
             return []
 
-        try:
-            rows = self.storage.conn.execute(
-                """
-                SELECT p.*, pf.rank as fts_rank
-                FROM photos_fts pf
-                JOIN photos p ON p.id = pf.rowid
-                WHERE photos_fts MATCH ?
-                ORDER BY pf.rank
-                LIMIT ?
-                """,
-                (fts5_query, limit),
-            ).fetchall()
-        except Exception:
-            # FTS5 may reject certain queries (e.g., stop words only)
-            # Fall back to simple LIKE search
-            logger.debug(
-                "FTS5 query failed, falling back to LIKE: %s", query
+        has_cjk = any(self._has_cjk(t) for t in terms)
+
+        if has_cjk:
+            # For CJK queries: split into individual characters for
+            # better matching. "小黄鸭" → ["小", "黄", "鸭"]
+            # Then use LIKE with AND (all must match)
+            cjk_terms = []
+            for term in terms:
+                if self._has_cjk(term):
+                    # Split CJK into individual characters
+                    for c in term:
+                        if c.strip():
+                            cjk_terms.append(c)
+                else:
+                    cjk_terms.append(term)
+
+            and_clauses = " AND ".join(
+                f"(caption_short LIKE ? OR caption_long LIKE ? "
+                f"OR tags LIKE ? OR scene LIKE ? "
+                f"OR main_subjects LIKE ?)"
+                for _ in cjk_terms
             )
+            params = []
+            for term in cjk_terms:
+                pattern = f"%{term}%"
+                params.extend([pattern] * 5)
+
+            sql = f"SELECT * FROM photos WHERE {and_clauses} LIMIT ?"
+            params.append(limit)
+            rows = self.storage.conn.execute(sql, params).fetchall()
+            return rows
+
+        else:
+            # For English queries: use FTS5 with BM25 ranking
+            fts5_query = " ".join(f"+{term}" for term in terms)
+            try:
+                rows = self.storage.conn.execute(
+                    """
+                    SELECT p.*, pf.rank as fts_rank
+                    FROM photos_fts pf
+                    JOIN photos p ON p.id = pf.rowid
+                    WHERE photos_fts MATCH ?
+                    ORDER BY pf.rank
+                    LIMIT ?
+                    """,
+                    (fts5_query, limit),
+                ).fetchall()
+
+                if rows:
+                    return rows
+            except Exception:
+                logger.debug(
+                    "FTS5 query failed, falling back to LIKE: %s", query
+                )
+
+            # Fallback to LIKE with OR
             like_clauses = " OR ".join(
                 f"(caption_short LIKE ? OR caption_long LIKE ? "
-                f"OR tags LIKE ? OR scene LIKE ? OR main_subjects LIKE ?)"
+                f"OR tags LIKE ? OR scene LIKE ? "
+                f"OR main_subjects LIKE ?)"
                 for _ in terms
             )
             params = []
@@ -171,7 +214,7 @@ class SearchEngine:
             params.append(limit)
             rows = self.storage.conn.execute(sql, params).fetchall()
 
-        return rows
+            return rows
 
     def _result_from_row(
         self, row: dict, rank: int, score: float,
