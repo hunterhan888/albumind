@@ -77,7 +77,10 @@ async function doSearch(query) {
 function renderResults(data) {
   resultsGrid.innerHTML = '';
   hide(emptyState); hide(errorState); show(resultsGrid);
+  searchPhotoIds = [];
   for (const p of data.results) {
+    searchPhotoIds.push(p.id || p.rank);
+    const _idx = searchPhotoIds.length - 1;
     const card = document.createElement('div');
     card.className = 'photo-card';
     card.innerHTML = `
@@ -90,7 +93,7 @@ function renderResults(data) {
           <span class="card-score">${p.score}%</span>
         </div>
       </div>`;
-    card.addEventListener('click', () => openPhotoPreview(p.id || p.rank));
+    card.addEventListener('click', () => openSearchPreview(_idx));
     resultsGrid.appendChild(card);
   }
 }
@@ -110,6 +113,120 @@ function showError(m) {
 function initVoice() {
   // Voice input temporarily disabled
   micBtn.style.display = 'none';
+}
+
+// ====== DeepSeek LLM Search Toggle ======
+const llmToggleContainer = document.getElementById('llm-toggle-container');
+const llmToggleInput = document.getElementById('llm-toggle-input');
+let llmSearchAvailable = false;
+
+async function initLlmSearch() {
+  try {
+    const r = await fetch('/api/search-llm-status');
+    const d = await r.json();
+    llmSearchAvailable = d.available;
+    if (llmSearchAvailable || true) {
+      show(llmToggleContainer);
+      llmToggleContainer.classList.remove('disabled');
+    }
+    if (!llmSearchAvailable) {
+      llmToggleContainer.classList.add('disabled');
+      llmToggleInput.title = '请配置DeepSeek API key';
+    }
+  } catch (_) {
+    // If status endpoint fails, hide toggle
+    llmToggleContainer.classList.add('disabled');
+  }
+}
+
+async function doLlmSearch(query) {
+  if (!query || !query.trim()) return;
+  hide(emptyState); hide(errorState); hide(resultsGrid);
+  show(loadingEl); searchBtn.disabled = true; setStatus('DeepSeek AI搜索中...');
+
+  try {
+    const r = await fetch('/api/search/llm', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ q: query.trim(), limit: 20 }),
+    });
+    const d = await r.json();
+    hide(loadingEl); searchBtn.disabled = false;
+
+    if (!r.ok) {
+      showError(d.detail || 'DeepSeek搜索失败');
+      hide(searchQueryTag);
+      return;
+    }
+
+    if (d.llm_fallback) {
+      // DeepSeek failed, showing text results
+      if (d.total === 0) {
+        showEmpty('未找到匹配的照片。'); setStatus(''); return;
+      }
+      renderTextResults(d);
+      setStatus(`找到 ${d.total} 张照片 (文本搜索, AI不可用)`);
+      return;
+    }
+
+    if (d.total === 0) {
+      showEmpty('未找到匹配的照片。'); setStatus(''); hide(searchQueryTag); return;
+    }
+    renderLlmResults(d);
+    setStatus(`找到 ${d.total} 张照片 (${d.duration_ms}ms, DeepSeek AI搜索)`);
+  } catch (_) {
+    hide(loadingEl); searchBtn.disabled = false;
+    showError('连接失败，请确认服务器正在运行。');
+  }
+}
+
+function renderLlmResults(data) {
+  resultsGrid.innerHTML = '';
+  hide(emptyState); hide(errorState); show(resultsGrid);
+  searchPhotoIds = [];
+  for (const p of data.results) {
+    searchPhotoIds.push(p.id);
+    const _idx = searchPhotoIds.length - 1;
+    const card = document.createElement('div');
+    card.className = 'photo-card llm-result';
+    card.innerHTML = `
+      <img src="${escapeHtml(p.photo_url)}" alt="${escapeHtml(p.caption_short)}" loading="lazy"
+        onerror="this.innerHTML='<p style=padding:40px;text-align:center>📷</p>'" />
+      <div class="card-body">
+        <div class="card-caption">${escapeHtml(p.caption_short)}</div>
+        <div class="card-meta">
+          <span class="llm-badge">DeepSeek AI</span>
+          <span class="llm-score">${Math.round(p.relevance_score * 100)}%</span>
+        </div>
+        ${p.explanation ? `<div class="llm-explanation">${escapeHtml(p.explanation)}</div>` : ''}
+      </div>`;
+    card.addEventListener('click', () => openSearchPreview(_idx));
+    resultsGrid.appendChild(card);
+  }
+}
+
+function renderTextResults(data) {
+  resultsGrid.innerHTML = '';
+  hide(emptyState); hide(errorState); show(resultsGrid);
+  searchPhotoIds = [];
+  for (const p of data.results) {
+    searchPhotoIds.push(p.id);
+    const _idx = searchPhotoIds.length - 1;
+    const card = document.createElement('div');
+    card.className = 'photo-card';
+    card.innerHTML = `
+      <img src="${escapeHtml(p.photo_url)}" alt="${escapeHtml(p.caption_short)}" loading="lazy"
+        onerror="this.innerHTML='<p style=padding:40px;text-align:center>📷</p>'" />
+      <div class="card-body">
+        <div class="card-caption">${escapeHtml(p.caption_short)}</div>
+        <div class="card-meta">
+          <span class="card-scene">${escapeHtml(p.caption_short)}</span>
+          <span class="card-score">${Math.round(p.relevance_score * 100)}%</span>
+        </div>
+      </div>`;
+    card.addEventListener('click', () => openSearchPreview(_idx));
+    resultsGrid.appendChild(card);
+  }
 }
 
 // ====== Gallery Pagination ======
@@ -162,6 +279,8 @@ pageNext.addEventListener('click',()=>goToPage(currentPage+1));
 
 // ====== Photo Preview with Metadata & Prev/Next ======
 let currentPhotoId = null, currentTags = [], currentIdx = 0;
+let searchPhotoIds = [];
+let isSearchPreview = false;
 let zoomLevel = 1, translateX = 0, translateY = 0;
 let isDragging = false, dragStartX = 0, dragStartY = 0, dragImgX = 0, dragImgY = 0;
 const ZOOM_STEP = 0.25;
@@ -178,7 +297,15 @@ const modalImageContainer = document.querySelector('.modal-image-container');
 function openPhotoPreviewByIdx(idx) {
   if (idx < 0 || idx >= photoIds.length) return;
   currentIdx = idx;
+  isSearchPreview = false;
   openPhotoPreview(photoIds[idx]);
+}
+
+function openSearchPreview(idx) {
+  if (idx < 0 || idx >= searchPhotoIds.length) return;
+  currentIdx = idx;
+  isSearchPreview = true;
+  openPhotoPreview(searchPhotoIds[idx]);
 }
 
 async function openPhotoPreview(id) {
@@ -203,8 +330,9 @@ async function openPhotoPreview(id) {
     metaGps.textContent = (p.gps_lat&&p.gps_lng) ? `${p.gps_lat}, ${p.gps_lng}` : '—';
     metaSaveStatus.textContent = '';
     // Show/hide nav arrows
+    var _navLen = (isSearchPreview ? searchPhotoIds : photoIds).length;
     navPrev.style.display = currentIdx > 0 ? 'flex' : 'none';
-    navNext.style.display = currentIdx < photoIds.length - 1 ? 'flex' : 'none';
+    navNext.style.display = currentIdx < _navLen - 1 ? 'flex' : 'none';
     resetZoom();
     show(modal); document.body.style.overflow='hidden';
   } catch(_) {}
@@ -265,8 +393,19 @@ zoomIn.addEventListener('click', (e) => { e.stopPropagation(); setZoom(zoomLevel
 zoomOut.addEventListener('click', (e) => { e.stopPropagation(); setZoom(zoomLevel - ZOOM_STEP); });
 zoomReset.addEventListener('click', (e) => { e.stopPropagation(); resetZoom(); });
 
-navPrev.addEventListener('click', (e) => { e.stopPropagation(); openPhotoPreviewByIdx(currentIdx - 1); });
-navNext.addEventListener('click', (e) => { e.stopPropagation(); openPhotoPreviewByIdx(currentIdx + 1); });
+function goToPrev() {
+  if (currentIdx <= 0) return;
+  if (isSearchPreview) openSearchPreview(currentIdx - 1);
+  else openPhotoPreviewByIdx(currentIdx - 1);
+}
+function goToNext() {
+  var _m = (isSearchPreview ? searchPhotoIds : photoIds).length - 1;
+  if (currentIdx >= _m) return;
+  if (isSearchPreview) openSearchPreview(currentIdx + 1);
+  else openPhotoPreviewByIdx(currentIdx + 1);
+}
+navPrev.addEventListener('click', (e) => { e.stopPropagation(); goToPrev(); });
+navNext.addEventListener('click', (e) => { e.stopPropagation(); goToNext(); });
 
 function renderTags() {
   metaTags.innerHTML = currentTags.map((t,i)=>`<span class="meta-tag-item">${escapeHtml(t)}<span class="tag-remove" data-i="${i}">×</span></span>`).join('');
@@ -295,11 +434,11 @@ modal.addEventListener('click', e => { if (e.target===modal||e.target.classList.
 document.addEventListener('keydown', e => {
   const isVisible = !modal.classList.contains('hidden');
   if (e.key==='Escape') closePreview();
-  if (isVisible && e.key==='ArrowLeft' && currentIdx > 0) {
-    e.preventDefault(); openPhotoPreviewByIdx(currentIdx - 1);
+  if (isVisible && e.key==='ArrowLeft') {
+    e.preventDefault(); goToPrev();
   }
-  if (isVisible && e.key==='ArrowRight' && currentIdx < photoIds.length - 1) {
-    e.preventDefault(); openPhotoPreviewByIdx(currentIdx + 1);
+  if (isVisible && e.key==='ArrowRight') {
+    e.preventDefault(); goToNext();
   }
 });
 
@@ -312,12 +451,21 @@ examples.forEach(el => el.addEventListener('click', () => { searchInput.value=el
 function showGallery() { show(galleryEl); hide(resultsEl); hide(searchQueryTag); searchInput.value=''; }
 function showSearchView(q) { hide(galleryEl); show(resultsEl); searchQueryText.textContent = q; show(searchQueryTag); }
 const _origSearch = doSearch;
-doSearch = function(q) { if (!q || !q.trim()) return; showSearchView(q); _origSearch(q); };
+doSearch = function(q) {
+  if (!q || !q.trim()) return;
+  showSearchView(q);
+  if (llmToggleInput.checked) {
+    doLlmSearch(q);
+  } else {
+    _origSearch(q);
+  }
+};
 searchQueryClose.addEventListener('click', showGallery);
 searchInput.addEventListener('input', function() { if (!this.value) showGallery(); });
 searchInput.addEventListener('search', function() { if (!this.value) showGallery(); });
 
 // ====== Init ======
 initVoice();
+initLlmSearch();
 loadGallery(1);
 searchInput.focus();
