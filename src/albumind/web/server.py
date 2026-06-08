@@ -15,6 +15,7 @@ from fastapi.staticfiles import StaticFiles
 
 import json
 import base64
+import subprocess
 
 import httpx
 
@@ -233,6 +234,26 @@ async def voice_to_text(req: VoiceRequest) -> dict:
     import uuid
     import json as json_mod
     import asyncio
+
+    # Convert browser audio (WebM) to WAV using ffmpeg
+    try:
+        proc = subprocess.run(
+            ["ffmpeg", "-y", "-i", "pipe:0",
+             "-acodec", "pcm_s16le", "-ac", "1", "-ar", "16000",
+             "-f", "wav", "pipe:1"],
+            input=audio_bytes,
+            capture_output=True,
+            timeout=10,
+        )
+        if proc.returncode == 0 and len(proc.stdout) > 44:
+            audio_bytes = proc.stdout
+        else:
+            logger.warning(
+                "ffmpeg conversion failed: %s",
+                proc.stderr.decode()[:100],
+            )
+    except Exception as e:
+        logger.warning("Audio conversion error: %s", e)
 
     ws_url = vc.api_url or "wss://openspeech.bytedance.com/api/v3/sauc/bigmodel_nostream"
     reqid = str(uuid.uuid4())
