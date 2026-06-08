@@ -5,6 +5,7 @@ Provides two-stage search: Level 1 (FTS5 text matching) → Level 2
 """
 
 import logging
+import os
 import re
 import subprocess
 import sys
@@ -74,6 +75,23 @@ class SearchEngine:
         self.storage = Storage(db_path)
         self.storage.initialize()
         self._clip_available: Optional[bool] = None
+        # Load LLM expansion setting from config (default: disabled)
+        # Override via ALBUMIND_LLM_SEARCH env var for testing
+        self._llm_expansion_enabled = False
+        try:
+            from albumind.config import load_config
+            cfg = load_config()
+            self._llm_expansion_enabled = (
+                cfg.search.enable_llm_expansion
+            )
+        except Exception:
+            pass
+        # Env var override (used in tests)
+        env_val = os.environ.get("ALBUMIND_LLM_SEARCH", "")
+        if env_val and env_val.lower() in ("1", "true", "yes"):
+            self._llm_expansion_enabled = True
+        elif env_val and env_val.lower() in ("0", "false", "no"):
+            self._llm_expansion_enabled = False
 
     @property
     def clip_available(self) -> bool:
@@ -275,64 +293,183 @@ class SearchEngine:
             else:
                 cross_rows = []
 
-            # Step 4: Partial character match — fetch all photos matching
-            # any single character, then count matches in Python.
-            # Requires at least ceil(N/2) characters to appear.
-            # Handles queries where some chars don't exist in corpus.
+            # Step 4: Partial character match
+            # Collect results from previous steps
             collected = exact_rows + char_rows + cross_rows
             collected_ids = set(r["id"] for r in collected)
 
             if remaining > len(collected) and len(cjk_terms) >= 2:
-                min_match = max(1, (len(cjk_terms) + 1) // 2)
-
-                # Build one big OR: any field matches any character
-                single_likes = []
-                partial_params = []
-                for t in cjk_terms:
-                    for f in fields:
-                        single_likes.append(f"{f} LIKE ?")
-                        partial_params.append(f"%{t}%")
-
-                any_clause = " OR ".join(single_likes)
-
-                if collected_ids:
-                    placeholders = ",".join("?" for _ in collected_ids)
-                    any_clause = (
-                        f"({any_clause}) AND id NOT IN ({placeholders})"
-                    )
-                    for eid in collected_ids:
-                        partial_params.append(eid)
-
                 rem3 = remaining - len(collected)
-                # Fetch MORE than needed, then filter by match count
-                generous_limit = rem3 * 5 + 20
-                sql3 = (
-                    f"SELECT * FROM photos WHERE {any_clause} "
-                    f"LIMIT ?"
+
+                # Compute character frequency in corpus to identify
+                # common stop-chars (present in >70% of photos)
+                total_all = self.storage.conn.execute(
+                    "SELECT COUNT(*) as c FROM photos"
+                ).fetchone()["c"] or 1
+
+                def char_freq(ch: str) -> float:
+                    likes = " OR ".join(
+                        f"{f} LIKE ?" for f in fields
+                    )
+                    row = self.storage.conn.execute(
+                        f"SELECT COUNT(*) as c FROM photos WHERE {likes}",
+                        [f"%{ch}%"] * len(fields),
+                    ).fetchone()
+                    return (row["c"] / total_all) if row else 0
+
+                # Classify chars:
+                # - stop: freq > 70% (extremely common, like 一)
+                # - absent: freq == 0 (doesn't exist in any photo, like 栋)
+                # - content: everything else (meaningful search terms)
+                stop_chars = set()
+                content_chars = []
+                for t in cjk_terms:
+                    freq = char_freq(t)
+                    if freq > 0.7:
+                        stop_chars.add(t)
+                    elif freq > 0:
+                        content_chars.append(t)
+
+                # Step 4a: Bigram matching — try consecutive 2-char
+                # substrings. This catches "大楼" matching photos even
+                # when other chars (一, 栋) are absent.
+                bigrams = [
+                    "".join(cjk_terms[i:i+2])
+                    for i in range(len(cjk_terms) - 1)
+                ]
+                bigram_rows = []
+                bigram_ids = set()
+                for bg in bigrams:
+                    bg_clause = " OR ".join(
+                        f"{f} LIKE ?" for f in fields
+                    )
+                    bg_params = [f"%{bg}%"] * len(fields)
+                    bg_rows = self.storage.conn.execute(
+                        f"SELECT * FROM photos WHERE {bg_clause} "
+                        f"AND id NOT IN ({','.join('?' for _ in collected_ids)})"
+                        if collected_ids else
+                        f"SELECT * FROM photos WHERE {bg_clause} ",
+                        bg_params + (list(collected_ids) if collected_ids else []),
+                    ).fetchall()
+                    for r in bg_rows:
+                        if r["id"] not in bigram_ids and r["id"] not in collected_ids:
+                            bigram_rows.append(dict(r, _match_count=max(2, len(cjk_terms))))
+                            bigram_ids.add(r["id"])
+
+                for bg_row in bigram_rows:
+                    collected_ids.add(bg_row["id"])
+
+                # Step 4b: Content char AND — require all content chars
+                # (chars not in stop_chars) to match across any field.
+                content_rows = []
+                if content_chars:
+                    content_conditions = []
+                    content_params = []
+                    for t in content_chars:
+                        likes = " OR ".join(
+                            f"{f} LIKE ?" for f in fields
+                        )
+                        content_conditions.append(f"({likes})")
+                        for _ in fields:
+                            content_params.append(f"%{t}%")
+
+                    content_clause = " AND ".join(content_conditions)
+
+                    if collected_ids:
+                        placeholders = ",".join(
+                            "?" for _ in collected_ids
+                        )
+                        content_clause = (
+                            f"({content_clause}) AND id NOT IN "
+                            f"({placeholders})"
+                        )
+                        for eid in collected_ids:
+                            content_params.append(eid)
+
+                    content_rows = self.storage.conn.execute(
+                        f"SELECT * FROM photos WHERE {content_clause} "
+                        f"LIMIT ?",
+                        content_params + [rem3 - len(bigram_rows)],
+                    ).fetchall()
+
+                    content_rows = [
+                        dict(r, _match_count=len(content_chars))
+                        for r in content_rows
+                    ]
+
+                    for r in content_rows:
+                        collected_ids.add(r["id"])
+
+                # Step 4c: Partial char match with weighted scoring
+                # Only for content chars. Score = matched_content / total_content
+                partial_rows = []
+                if content_chars and (
+                    len(collected_ids) < remaining
+                ):
+                    # Build single-char OR for each content char
+                    single_likes = []
+                    partial_params = []
+                    for t in content_chars:
+                        for f in fields:
+                            single_likes.append(f"{f} LIKE ?")
+                            partial_params.append(f"%{t}%")
+
+                    any_clause = " OR ".join(single_likes)
+
+                    if collected_ids:
+                        placeholders = ",".join(
+                            "?" for _ in collected_ids
+                        )
+                        any_clause = (
+                            f"({any_clause}) AND id NOT IN "
+                            f"({placeholders})"
+                        )
+                        for eid in collected_ids:
+                            partial_params.append(eid)
+
+                    generous_limit = rem3 * 5 + 20
+                    sql3 = (
+                        f"SELECT * FROM photos WHERE {any_clause} "
+                        f"LIMIT ?"
+                    )
+                    partial_params.append(generous_limit)
+                    candidate_rows = self.storage.conn.execute(
+                        sql3, partial_params
+                    ).fetchall()
+
+                    def count_matches(row):
+                        text = " ".join(
+                            str(row.get(f, "")) for f in fields
+                        )
+                        return sum(
+                            1 for t in content_chars if t in text
+                        )
+
+                    scored = [
+                        (r, count_matches(r))
+                        for r in candidate_rows
+                    ]
+                    min_match = max(
+                        1, (len(content_chars) + 1) // 2
+                    )
+                    scored = [
+                        (r, c) for r, c in scored
+                        if c >= min_match
+                    ]
+                    scored.sort(key=lambda x: -x[1])
+
+                    partial_rows = [
+                        dict(r, _match_count=c)
+                        for r, c in scored[
+                            :rem3 - len(bigram_rows)
+                              - len(content_rows)
+                        ]
+                    ]
+
+                return (
+                    collected + bigram_rows +
+                    content_rows + partial_rows
                 )
-                partial_params.append(generous_limit)
-                candidate_rows = self.storage.conn.execute(
-                    sql3, partial_params
-                ).fetchall()
-
-                # Count matches per photo in Python
-                def count_matches(row):
-                    text = " ".join(str(row.get(f, "")) for f in fields)
-                    return sum(1 for t in cjk_terms if t in text)
-
-                scored = [
-                    (r, count_matches(r)) for r in candidate_rows
-                ]
-                scored = [
-                    (r, c) for r, c in scored if c >= min_match
-                ]
-                scored.sort(key=lambda x: -x[1])
-
-                partial_rows = [
-                    dict(r, _match_count=c) for r, c in scored[:rem3]
-                ]
-
-                return collected + partial_rows
 
             return collected
 
@@ -471,10 +608,38 @@ class SearchEngine:
         )
 
         if not run_vector:
-            # Return text-only results
+            # Text-only results — but optionally enrich with LLM
             results.results = text_results[:limit]
+
+            # LLM query expansion: auto-triggered when enabled in config
+            # and text search has too few HIGH-QUALITY results.
+            high_quality = sum(
+                1 for r in results.results if r.score >= 0.5
+            )
+            if (
+                self._llm_expansion_enabled
+                and high_quality < min(limit, threshold)
+            ):
+                try:
+                    llm_results = self._llm_assisted_search(sanitized)
+                    if llm_results:
+                        existing_paths = set(
+                            r.file_path for r in results.results
+                        )
+                        for r in llm_results:
+                            if r.file_path not in existing_paths:
+                                results.results.append(r)
+                                existing_paths.add(r.file_path)
+                        results.results = results.results[:limit]
+                        for i, r in enumerate(results.results):
+                            r.rank = i + 1
+                        results.search_type = "llm-assisted"
+                except Exception as e:
+                    logger.error("LLM fallback failed: %s", e)
+
             results.total_count = len(results.results)
-            results.search_type = "text"
+            if not results.search_type:
+                results.search_type = "text"
             results.duration_ms = (time.time() - start_time) * 1000
             return results
 
@@ -484,6 +649,38 @@ class SearchEngine:
             results.total_count = len(results.results)
             results.search_type = "text"
             results.duration_ms = (time.time() - start_time) * 1000
+            return results
+            try:
+                llm_results = self._llm_assisted_search(sanitized)
+                if llm_results:
+                    # Merge text + LLM results, dedup by file_path
+                    existing_paths = set(
+                        r.file_path for r in results.results
+                    )
+                    for r in llm_results:
+                        if r.file_path not in existing_paths:
+                            results.results.append(r)
+                            existing_paths.add(r.file_path)
+                    results.results = results.results[:limit]
+                    for i, r in enumerate(results.results):
+                        r.rank = i + 1
+                    results.total_count = len(results.results)
+                    results.search_type = "llm-assisted"
+                    logger.info(
+                        "LLM expansion added %d results for: %s",
+                        len(results.results) - (
+                            len(text_results[:limit])
+                            if not self.clip_available
+                            else 0
+                        ), query,
+                    )
+            except Exception as e:
+                logger.error("LLM fallback failed: %s", e)
+
+        if not self.clip_available or force_llm:
+            results.duration_ms = (
+                time.time() - start_time
+            ) * 1000
             return results
 
         try:
@@ -668,12 +865,6 @@ class SearchEngine:
         logger.info("LLM fallback: reinterpreting query: %s", query)
 
         try:
-            from albumind.annotator import AnnotationPrompt
-            from albumind.annotator.providers.qwen import (
-                QwenProvider
-            )
-
-            provider = QwenProvider()
             import json
 
             # Use text-only LLM call to expand query
@@ -688,45 +879,45 @@ class SearchEngine:
             )
 
             import httpx
-            import os
+            from albumind.config import load_config
 
-            api_key = os.environ.get("OPENROUTER_API_KEY")
+            cfg = load_config()
+            api_key = None
+            for provider_name, provider_cfg in cfg.llm.providers.items():
+                if provider_cfg.api_key:
+                    api_key = provider_cfg.api_key
+                    break
             if not api_key:
                 logger.warning(
-                    "OPENROUTER_API_KEY not set, skipping LLM fallback"
+                    "No LLM API key found, skipping LLM fallback"
                 )
                 return []
 
-            payload = {
-                "model": "qwen/qwen3-vl-8b-instruct",
-                "messages": [
-                    {
-                        "role": "user",
-                        "content": llm_prompt,
-                    }
-                ],
-                "max_tokens": 256,
-                "temperature": 0.3,
-            }
-
+            # Call OpenRouter API directly
             with httpx.Client(timeout=30.0) as client:
-                response = client.post(
+                resp = client.post(
                     "https://openrouter.ai/api/v1/chat/completions",
                     headers={
                         "Authorization": f"Bearer {api_key}",
                         "Content-Type": "application/json",
                     },
-                    json=payload,
+                    json={
+                        "model": "qwen/qwen3-vl-8b-instruct",
+                        "messages": [
+                            {"role": "user", "content": llm_prompt}
+                        ],
+                        "max_tokens": 256,
+                        "temperature": 0.3,
+                    },
                 )
-
-            if response.status_code != 200:
+            if resp.status_code != 200:
                 logger.error(
-                    "LLM fallback API error: %d",
-                    response.status_code,
+                    "LLM expansion API error: %d %s",
+                    resp.status_code, resp.text[:200],
                 )
                 return []
 
-            result = response.json()
+            result = resp.json()
             content = result["choices"][0]["message"]["content"]
 
             # Parse JSON array from response
