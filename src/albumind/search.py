@@ -351,135 +351,51 @@ class SearchEngine:
             for i, row in enumerate(text_rows)
         ]
 
-        # Decide whether to run vector search
-        run_vector = (
-            force_vector
-            or (len(text_results) < threshold and self.clip_available)
+        # Stage 1.5: LLM semantic expansion (if text results < threshold)
+        # This replaces CLIP vector search for understanding complex/natural
+        # queries like "胖的照片" or "戴着花"
+        run_semantic = (
+            len(text_results) < threshold
+            and not force_vector
+            and not force_llm
         )
 
-        if not run_vector:
-            # Return text-only results
-            results.results = text_results[:limit]
-            results.total_count = len(results.results)
-            results.search_type = "text"
-            results.duration_ms = (time.time() - start_time) * 1000
-            return results
-
-        # Stage 2: Vector search
-        if not self.clip_available:
-            results.results = text_results[:limit]
-            results.total_count = len(results.results)
-            results.search_type = "text"
-            results.duration_ms = (time.time() - start_time) * 1000
-            return results
-
-        try:
-            from albumind.embedding import embed_query
-            import numpy as np
-
-            # Get candidate photos
-            if text_results and not force_vector:
-                # Re-rank text candidates using vector similarity
-                candidate_rows = text_rows
-            else:
-                # Full corpus vector search
-                cursor = self.storage.conn.execute(
-                    "SELECT * FROM photos WHERE embedding IS NOT NULL"
+        if run_semantic:
+            expanded_keywords = self._expand_query_with_llm(sanitized)
+            if expanded_keywords:
+                logger.info(
+                    "LLM expanded query: %s → %s",
+                    sanitized, expanded_keywords
                 )
-                candidate_rows = cursor.fetchall()
-
-            if not candidate_rows:
-                results.results = text_results[:limit]
-                results.total_count = len(results.results)
-                results.search_type = "text"
-                results.duration_ms = (time.time() - start_time) * 1000
-                return results
-
-            query_embedding_bytes = embed_query(sanitized)
-            if query_embedding_bytes is None:
-                raise RuntimeError(
-                    "Failed to generate query embedding"
+                # Run FTS5 search with expanded keywords
+                expanded_rows = self._fts_search(
+                    expanded_keywords, limit
                 )
-            query_vec = np.frombuffer(
-                query_embedding_bytes, dtype=np.float32
-            )
-
-            # Compute cosine similarity against each candidate
-            vector_results = []
-            for row in candidate_rows:
-                embed_blob = row.get("embedding")
-                if not embed_blob:
-                    continue
-
-                photo_vec = np.frombuffer(
-                    embed_blob, dtype=np.float32
-                )
-                if len(photo_vec) != 512:
-                    continue
-
-                similarity = float(
-                    np.dot(query_vec, photo_vec)
-                    / (np.linalg.norm(query_vec)
-                       * np.linalg.norm(photo_vec))
-                )
-                # Clamp to [0, 1]
-                similarity = max(0.0, min(1.0, similarity))
-                vector_results.append((similarity, row))
-
-            # Sort by similarity descending
-            vector_results.sort(key=lambda x: x[0], reverse=True)
-
-            # Merge text and vector scores if we have both
-            if text_results and not force_vector:
-                # Hybrid scoring: combine text rank and vector similarity
-                text_by_id = {}
-                for i, row in enumerate(text_rows):
-                    text_by_id[row["id"]] = (
-                        1.0 - float(row.get("fts_rank", 0))
+                expanded_results = [
+                    self._result_from_row(
+                        row, i + 1,
+                        score=max(
+                            0.0, 1.0 + float(row.get("fts_rank", 0))
+                        ),
+                        search_type="semantic",
+                        matched_fields=["扩", "语"],
                     )
+                    for i, row in enumerate(expanded_rows)
+                ]
 
-                merged: dict[int, SearchResult] = {}
-                for score, row in vector_results:
-                    photo_id = row["id"]
-                    text_score = text_by_id.get(photo_id, 0.0)
-                    combined = (
-                        TEXT_SCORE_WEIGHT * text_score
-                        + VECTOR_SCORE_WEIGHT * score
-                    ) / (TEXT_SCORE_WEIGHT + VECTOR_SCORE_WEIGHT)
-                    merged[photo_id] = self._result_from_row(
-                        row, 0, combined, "hybrid",
-                        matched_fields=["text", "vector"],
-                    )
+                # Merge: text + semantic, deduplicated by file_hash
+                seen_hashes = set(r.file_path for r in text_results)
+                all_results = list(text_results)
+                for r in expanded_results:
+                    if r.file_path not in seen_hashes:
+                        seen_hashes.add(r.file_path)
+                        all_results.append(r)
 
-                results.results = sorted(
-                    merged.values(), key=lambda r: r.score, reverse=True
-                )[:limit]
-                results.search_type = "hybrid"
-            else:
-                # Pure vector results
-                vector_results_list = []
-                for i, (score, row) in enumerate(
-                    vector_results[:limit]
-                ):
-                    vector_results_list.append(
-                        self._result_from_row(
-                            row, i + 1, score, "vector",
-                            matched_fields=["vector"],
-                        )
-                    )
-                results.results = vector_results_list
-                results.search_type = "vector"
+                text_results = all_results[:limit]
+                results.search_type = "semantic"
 
-            # Assign ranks after sorting
-            for i, r in enumerate(results.results):
-                r.rank = i + 1
-
-        except Exception as e:
-            logger.error("Vector search failed: %s", e)
-            # Fall back to text results
-            results.results = text_results[:limit]
-            results.search_type = "text"
-
+        # Return results (vector search removed — replaced by LLM expansion)
+        results.results = text_results[:limit]
         results.total_count = len(results.results)
         results.duration_ms = (time.time() - start_time) * 1000
 
@@ -653,6 +569,102 @@ class SearchEngine:
         except Exception as e:
             logger.error("LLM fallback failed: %s", e)
             return []
+
+    def _expand_query_with_llm(
+        self, query: str
+    ) -> str:
+        """Use LLM to expand a natural language query into search keywords.
+
+        For queries like "胖的时候" or "戴着花", the LLM generates
+        relevant keywords that can be used for text search.
+
+        Returns:
+            Expanded query string, or empty string if LLM unavailable.
+        """
+        import os
+        api_key = os.environ.get("OPENROUTER_API_KEY")
+        if not api_key:
+            # Also check config file
+            try:
+                from albumind.config import load_config
+                cfg = load_config()
+                qwen_cfg = cfg.llm.providers.get("qwen", {})
+                api_key = getattr(qwen_cfg, "api_key", None)
+            except Exception:
+                pass
+
+        if not api_key:
+            return ""
+
+        try:
+            import httpx
+            import json
+
+            prompt = (
+                "你是一个照片搜索助手。用户想找一张照片，"
+                f"他的描述是：'{query}'\n\n"
+                "请分析这句话，提取 3-8 个最可能出现在照片标注中的关键词。"
+                "要求：\n"
+                "1. 关键词应该是照片描述中可能出现的实际词汇"
+                "（如场景、物体、动作、人物特征等）\n"
+                "2. 考虑同义词和近义词\n"
+                f"3. 直接返回关键词，用空格分隔，不要任何解释\n\n"
+                "例如：\n"
+                "用户说：'我以前胖的照片' → 胖 减肥前 体重 变化 以前\n"
+                "用户说：'戴着花的照片' → 花 花朵 戴花 头花 装饰\n"
+                "用户说：'看起来很累' → 累 疲惫 困 打哈欠 休息\n"
+                "用户说：'光线好看的照片' → 光线 光影 逆光 黄昏 金色\n"
+            )
+
+            payload = {
+                "model": "qwen/qwen3-vl-8b-instruct",
+                "messages": [{"role": "user", "content": prompt}],
+                "max_tokens": 128,
+                "temperature": 0.3,
+            }
+
+            with httpx.Client(timeout=15.0) as client:
+                response = client.post(
+                    "https://openrouter.ai/api/v1/chat/completions",
+                    headers={
+                        "Authorization": f"Bearer {api_key}",
+                        "Content-Type": "application/json",
+                    },
+                    json=payload,
+                )
+
+            if response.status_code != 200:
+                logger.warning(
+                    "LLM expansion failed: HTTP %d",
+                    response.status_code,
+                )
+                return ""
+
+            result = response.json()
+            content = result["choices"][0]["message"]["content"].strip()
+
+            # Clean up response - should be space-separated keywords
+            # Remove any markdown or extra text
+            content = content.replace("\n", " ").replace(",", " ")
+            # Keep only meaningful keywords (2+ chars in Chinese, 3+ in English)
+            words = []
+            for w in content.split():
+                w = w.strip().strip('"\'"')
+                if len(w) >= 2 or any(
+                    ord(c) > 0x4E00 for c in w
+                ):
+                    words.append(w)
+
+            result_query = " ".join(words[:8])
+            logger.info(
+                "LLM expanded query: '%s' → '%s'",
+                query, result_query,
+            )
+            return result_query
+
+        except Exception as e:
+            logger.debug("LLM expansion failed: %s", e)
+            return ""
 
     def close(self) -> None:
         """Close the database connection."""
