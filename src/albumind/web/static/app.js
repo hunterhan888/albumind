@@ -103,89 +103,10 @@ function showError(m) {
   show(errorState);
 }
 
-// ====== Voice (Doubao ASR via backend) ======
-let mediaRecorder = null;
-let audioChunks = [];
-let isRecording = false;
-
+// ====== Voice (disabled) ======
 function initVoice() {
-  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-    micBtn.title = '浏览器不支持录音';
-    micBtn.style.opacity = '0.3';
-    return;
-  }
-
-  micBtn.addEventListener('click', async () => {
-    if (isRecording) {
-      mediaRecorder.stop();
-      isRecording = false;
-      micBtn.classList.remove('listening');
-      return;
-    }
-
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      audioChunks = [];
-      mediaRecorder = new MediaRecorder(stream);
-
-      mediaRecorder.ondataavailable = e => {
-        if (e.data.size > 0) audioChunks.push(e.data);
-      };
-
-      mediaRecorder.onstop = async () => {
-        stream.getTracks().forEach(t => t.stop());
-        micBtn.title = '识别中...';
-
-        const blob = new Blob(audioChunks, { type: 'audio/webm' });
-        const reader = new FileReader();
-        reader.readAsDataURL(blob);
-        reader.onloadend = async () => {
-          const base64data = reader.result.split(',')[1];
-
-          try {
-            const resp = await fetch('/api/voice', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ audio_data: base64data }),
-            });
-            const data = await resp.json();
-
-            if (resp.ok && data.text) {
-              searchInput.value = data.text;
-              doSearch(data.text);
-            } else {
-              micBtn.title = data.detail || '语音识别失败';
-              setTimeout(() => { micBtn.title = '语音输入'; }, 3000);
-            }
-          } catch (_) {
-            micBtn.title = '语音识别失败';
-            setTimeout(() => { micBtn.title = '语音输入'; }, 3000);
-          }
-        };
-      };
-
-      mediaRecorder.start();
-      isRecording = true;
-      micBtn.classList.add('listening');
-      micBtn.title = '点击停止';
-
-      // Auto-stop after 15 seconds
-      setTimeout(() => {
-        if (isRecording) {
-          mediaRecorder.stop();
-          isRecording = false;
-          micBtn.classList.remove('listening');
-        }
-      }, 15000);
-
-    } catch (err) {
-      if (err.name === 'NotAllowedError') {
-        micBtn.title = '请允许麦克风权限';
-      } else {
-        micBtn.title = '录音失败';
-      }
-    }
-  });
+  // Voice input temporarily disabled
+  micBtn.style.display = 'none';
 }
 
 // ====== Gallery Pagination ======
