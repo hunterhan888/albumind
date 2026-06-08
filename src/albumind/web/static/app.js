@@ -3,6 +3,7 @@
 // ====== DOM ======
 const searchInput = document.getElementById('search-input');
 const searchBtn = document.getElementById('search-btn');
+const backBtn = document.getElementById('back-btn');
 const micBtn = document.getElementById('mic-btn');
 const resultsGrid = document.getElementById('results-grid');
 const emptyState = document.getElementById('empty-state');
@@ -306,10 +307,11 @@ searchInput.addEventListener('keydown', e => { if (e.key==='Enter') doSearch(sea
 examples.forEach(el => el.addEventListener('click', () => { searchInput.value=el.dataset.query; doSearch(el.dataset.query); }));
 
 // ====== View Toggle ======
-function showGallery() { show(galleryEl); hide(resultsEl); }
-function showSearchView() { hide(galleryEl); show(resultsEl); }
+function showGallery() { show(galleryEl); hide(resultsEl); hide(backBtn); searchInput.value=''; }
+function showSearchView() { hide(galleryEl); show(resultsEl); show(backBtn); }
 const _origSearch = doSearch;
 doSearch = function(q) { if (!q || !q.trim()) return; showSearchView(); _origSearch(q); };
+backBtn.addEventListener('click', showGallery);
 searchInput.addEventListener('search', function() { if (!this.value) showGallery(); });
 
 // ====== Init ======

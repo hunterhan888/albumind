@@ -231,6 +231,50 @@ class SearchEngine:
                 sql, params
             ).fetchall()
 
+            # Step 3: Cross-field AND — require all chars across ANY fields
+            # This catches cases like 大 in caption + 楼 in tags.
+            if remaining > len(char_rows):
+                exact_char_ids = set(r["id"] for r in exact_rows)
+                exact_char_ids.update(r["id"] for r in char_rows)
+
+                # Cross-field: all terms across all LIKE conditions OR'd
+                all_likes = [
+                    f"{f} LIKE ?"
+                    for f in fields for _ in cjk_terms
+                ]
+                # Group per character: each char must appear in ANY field
+                cross_groups = []
+                for t in cjk_terms:
+                    t_likes = " OR ".join(f"{f} LIKE ?" for f in fields)
+                    cross_groups.append(f"({t_likes})")
+                cross_clause = " AND ".join(cross_groups)
+
+                cross_params = []
+                for t in cjk_terms:
+                    for _ in fields:
+                        cross_params.append(f"%{t}%")
+
+                if exact_char_ids:
+                    placeholders = ",".join("?" for _ in exact_char_ids)
+                    cross_clause = (
+                        f"({cross_clause}) AND id NOT IN ({placeholders})"
+                    )
+                    for eid in exact_char_ids:
+                        cross_params.append(eid)
+
+                rem2 = remaining - len(char_rows)
+                sql2 = (
+                    f"SELECT * FROM photos WHERE {cross_clause} "
+                    f"LIMIT ?"
+                )
+                cross_params.append(rem2)
+                cross_rows = self.storage.conn.execute(
+                    sql2, cross_params
+                ).fetchall()
+
+                # Merge: exact → same-field char → cross-field char
+                return exact_rows + char_rows + cross_rows
+
             # Return exact matches first, then character-level matches
             return exact_rows + char_rows
 
