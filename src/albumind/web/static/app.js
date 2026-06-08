@@ -103,85 +103,52 @@ function showError(m) {
   show(errorState);
 }
 
-// ====== Voice (Doubao ASR via backend) ======
-let mediaRecorder = null;
-let audioChunks = [];
-let isRecording = false;
-
+// ====== Voice (Browser SpeechRecognition) ======
 function initVoice() {
-  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-    micBtn.title='不支持录音'; micBtn.style.opacity='0.3'; return;
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SR) {
+    micBtn.title = '语音输入 (当前浏览器不支持)';
+    micBtn.style.opacity = '0.3';
+    micBtn.style.cursor = 'not-allowed';
+    return;
   }
 
-  micBtn.addEventListener('click', async () => {
-    if (isRecording) {
-      // Stop recording
-      mediaRecorder.stop();
-      isRecording = false;
+  const rec = new SR();
+  rec.lang = 'zh-CN';
+  rec.continuous = false;
+  rec.interimResults = true;
+
+  rec.onresult = (e) => {
+    for (let i = e.resultIndex; i < e.results.length; i++) {
+      searchInput.value = e.results[i][0].transcript;
+    }
+  };
+
+  rec.onend = () => {
+    micBtn.classList.remove('listening');
+    if (searchInput.value.trim()) {
+      doSearch(searchInput.value.trim());
+    }
+  };
+
+  rec.onerror = (e) => {
+    micBtn.classList.remove('listening');
+    if (e.error === 'not-allowed') {
+      micBtn.title = '请允许使用麦克风权限';
+    }
+  };
+
+  micBtn.addEventListener('click', () => {
+    if (micBtn.classList.contains('listening')) {
+      rec.stop();
       micBtn.classList.remove('listening');
       return;
     }
-
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      audioChunks = [];
-      mediaRecorder = new MediaRecorder(stream, { mimeType: 'audio/webm' });
-
-      mediaRecorder.ondataavailable = e => {
-        if (e.data.size > 0) audioChunks.push(e.data);
-      };
-
-      mediaRecorder.onstop = async () => {
-        stream.getTracks().forEach(t => t.stop());
-        micBtn.title = '识别中...';
-
-        const blob = new Blob(audioChunks, { type: 'audio/webm' });
-        const reader = new FileReader();
-        reader.readAsDataURL(blob);
-        reader.onloadend = async () => {
-          const base64data = reader.result.split(',')[1];
-
-          try {
-            const resp = await fetch('/api/voice', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ audio_data: base64data }),
-            });
-            const data = await resp.json();
-
-            if (resp.ok && data.text) {
-              searchInput.value = data.text;
-              doSearch(data.text);
-            } else {
-              micBtn.title = data.detail || '语音识别失败';
-            }
-          } catch (_) {
-            micBtn.title = '网络错误';
-          }
-          setTimeout(() => { micBtn.title = '语音输入'; }, 3000);
-        };
-      };
-
-      mediaRecorder.start();
-      isRecording = true;
+      rec.start();
       micBtn.classList.add('listening');
-      micBtn.title = '点击停止录音';
-
-      // Auto-stop after 10 seconds
-      setTimeout(() => {
-        if (isRecording) {
-          mediaRecorder.stop();
-          isRecording = false;
-          micBtn.classList.remove('listening');
-        }
-      }, 10000);
-
-    } catch (err) {
-      if (err.name === 'NotAllowedError') {
-        micBtn.title = '请允许麦克风权限';
-      } else {
-        micBtn.title = '录音失败';
-      }
+    } catch (e) {
+      console.error('Voice start failed:', e);
     }
   });
 }
