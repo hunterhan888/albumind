@@ -212,11 +212,12 @@ class SearchEngine:
                     params.append(f"%{term}%")
 
             # Exclude already-found exact matches
+            # IMPORTANT: wrap in parens to avoid AND/OR precedence issues
             if exact_ids:
                 placeholders = ",".join(
                     "?" for _ in exact_ids
                 )
-                or_clause += f" AND id NOT IN ({placeholders})"
+                or_clause = f"({or_clause}) AND id NOT IN ({placeholders})"
                 for eid in exact_ids:
                     params.append(eid)
 
