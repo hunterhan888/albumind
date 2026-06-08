@@ -5,7 +5,6 @@ Provides two-stage search: Level 1 (FTS5 text matching) → Level 2
 """
 
 import logging
-import os
 import re
 import subprocess
 import sys
@@ -75,23 +74,7 @@ class SearchEngine:
         self.storage = Storage(db_path)
         self.storage.initialize()
         self._clip_available: Optional[bool] = None
-        # Load LLM expansion setting from config (default: disabled)
-        # Override via ALBUMIND_LLM_SEARCH env var for testing
-        self._llm_expansion_enabled = False
-        try:
-            from albumind.config import load_config
-            cfg = load_config()
-            self._llm_expansion_enabled = (
-                cfg.search.enable_llm_expansion
-            )
-        except Exception:
-            pass
-        # Env var override (used in tests)
-        env_val = os.environ.get("ALBUMIND_LLM_SEARCH", "")
-        if env_val and env_val.lower() in ("1", "true", "yes"):
-            self._llm_expansion_enabled = True
-        elif env_val and env_val.lower() in ("0", "false", "no"):
-            self._llm_expansion_enabled = False
+
 
     @property
     def clip_available(self) -> bool:
@@ -608,38 +591,9 @@ class SearchEngine:
         )
 
         if not run_vector:
-            # Text-only results — but optionally enrich with LLM
             results.results = text_results[:limit]
-
-            # LLM query expansion: auto-triggered when enabled in config
-            # and text search has too few HIGH-QUALITY results.
-            high_quality = sum(
-                1 for r in results.results if r.score >= 0.5
-            )
-            if (
-                self._llm_expansion_enabled
-                and high_quality < min(limit, threshold)
-            ):
-                try:
-                    llm_results = self._llm_assisted_search(sanitized)
-                    if llm_results:
-                        existing_paths = set(
-                            r.file_path for r in results.results
-                        )
-                        for r in llm_results:
-                            if r.file_path not in existing_paths:
-                                results.results.append(r)
-                                existing_paths.add(r.file_path)
-                        results.results = results.results[:limit]
-                        for i, r in enumerate(results.results):
-                            r.rank = i + 1
-                        results.search_type = "llm-assisted"
-                except Exception as e:
-                    logger.error("LLM fallback failed: %s", e)
-
             results.total_count = len(results.results)
-            if not results.search_type:
-                results.search_type = "text"
+            results.search_type = "text"
             results.duration_ms = (time.time() - start_time) * 1000
             return results
 
@@ -793,25 +747,6 @@ class SearchEngine:
         results.total_count = len(results.results)
         results.duration_ms = (time.time() - start_time) * 1000
 
-        # LLM-assisted search (P3)
-        if force_llm:
-            results.llm_fallback_used = True
-            logger.warning(
-                "LLM fallback triggered for query: %s", query
-            )
-            try:
-                llm_results = self._llm_assisted_search(sanitized)
-                if llm_results:
-                    results.results = (
-                        results.results + llm_results
-                    )[:limit]
-                    results.search_type = "llm-assisted"
-                    for i, r in enumerate(results.results):
-                        r.rank = i + 1
-                    results.total_count = len(results.results)
-            except Exception as e:
-                logger.error("LLM fallback failed: %s", e)
-
         return results
 
     def open_photo(self, file_path: str) -> bool:
@@ -853,110 +788,6 @@ class SearchEngine:
                 "No system viewer found (xdg-open not installed)"
             )
             return False
-
-    def _llm_assisted_search(
-        self, query: str
-    ) -> list[SearchResult]:
-        """Use LLM to reinterpret query and generate better keywords.
-
-        Uses the Phase 1 QwenProvider to expand the user's query
-        into better search keywords, then re-runs FTS5 search.
-        """
-        logger.info("LLM fallback: reinterpreting query: %s", query)
-
-        try:
-            import json
-
-            # Use text-only LLM call to expand query
-            llm_prompt = (
-                "You are a photo search assistant. A user searched for: "
-                f"'{query}'\n\n"
-                "Generate 5-10 search keywords or phrases that would "
-                "help find matching photos. Consider captions, tags, "
-                "scenes, and subjects.\n"
-                "Return ONLY a JSON array of strings, e.g.: "
-                '["keyword1", "keyword2", ...]'
-            )
-
-            import httpx
-            from albumind.config import load_config
-
-            cfg = load_config()
-            api_key = None
-            for provider_name, provider_cfg in cfg.llm.providers.items():
-                if provider_cfg.api_key:
-                    api_key = provider_cfg.api_key
-                    break
-            if not api_key:
-                logger.warning(
-                    "No LLM API key found, skipping LLM fallback"
-                )
-                return []
-
-            # Call OpenRouter API directly
-            with httpx.Client(timeout=30.0) as client:
-                resp = client.post(
-                    "https://openrouter.ai/api/v1/chat/completions",
-                    headers={
-                        "Authorization": f"Bearer {api_key}",
-                        "Content-Type": "application/json",
-                    },
-                    json={
-                        "model": "qwen/qwen3-vl-8b-instruct",
-                        "messages": [
-                            {"role": "user", "content": llm_prompt}
-                        ],
-                        "max_tokens": 256,
-                        "temperature": 0.3,
-                    },
-                )
-            if resp.status_code != 200:
-                logger.error(
-                    "LLM expansion API error: %d %s",
-                    resp.status_code, resp.text[:200],
-                )
-                return []
-
-            result = resp.json()
-            content = result["choices"][0]["message"]["content"]
-
-            # Parse JSON array from response
-            content = content.strip()
-            if content.startswith("```"):
-                lines = content.split("\n")
-                if len(lines) > 2:
-                    content = "\n".join(lines[1:-1])
-            content = content.strip()
-
-            keywords = json.loads(content)
-            if not isinstance(keywords, list):
-                return []
-
-            # Join keywords into a single search query
-            expanded_query = " ".join(
-                str(k) for k in keywords[:5]
-            )
-            logger.info(
-                "LLM expanded query: %s", expanded_query
-            )
-
-            # Run FTS5 search with expanded query
-            rows = self._fts_search(expanded_query, DEFAULT_LIMIT)
-            return [
-                self._result_from_row(
-                    row, i + 1,
-                    score=max(
-                        0.0, 1.0 + float(row.get("fts_rank", 0))
-                    ),
-                    search_type="llm-assisted",
-                    matched_fields=["llm"],
-                )
-                for i, row in enumerate(rows)
-            ]
-
-        except Exception as e:
-            logger.error("LLM fallback failed: %s", e)
-            return []
 
     def close(self) -> None:
         """Close the database connection."""

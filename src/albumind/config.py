@@ -51,12 +51,6 @@ class VoiceConfig(BaseModel):
     api_url: str = "wss://openspeech.bytedance.com/api/v3/sauc/bigmodel_async"
 
 
-class SearchConfig(BaseModel):
-    """Search-related configuration."""
-
-    enable_llm_expansion: bool = False
-
-
 class AppConfig(BaseModel):
     """Top-level application configuration."""
 
@@ -65,7 +59,6 @@ class AppConfig(BaseModel):
         default_factory=IndexingConfig
     )
     voice: VoiceConfig = pydantic.Field(default_factory=VoiceConfig)
-    search: SearchConfig = pydantic.Field(default_factory=SearchConfig)
 
 
 def _substitute_env_vars(value: str) -> str:
@@ -194,11 +187,6 @@ def load_config(paths: Optional[list[str]] = None) -> AppConfig:
             if isinstance(value, str):
                 value = _substitute_env_vars(value)
             setattr(config.voice, key, value)
-
-        # Merge search config
-        search_data = data.get("search", {})
-        for key, value in search_data.items():
-            setattr(config.search, key, value)
 
     # Resolve API keys from env vars as fallback
     for name, provider in config.llm.providers.items():
