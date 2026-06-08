@@ -283,7 +283,6 @@ async def voice_to_text(req: VoiceRequest) -> dict:
                 "enable_punc": True,
                 "enable_ddc": True,
                 "show_utterances": True,
-                "enable_nonstream": True,
             },
         }
         payload_bytes = json_mod.dumps(payload).encode()
