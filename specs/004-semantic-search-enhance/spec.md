@@ -10,7 +10,12 @@
 
 ## Clarifications
 
-This feature builds on Phase 2 (Search CLI) and Phase 3 (Web UI). The core differentiator is enabling complex semantic queries that current FTS5 text matching cannot handle.
+This feature builds on Phase 2 (Search CLI) and Phase 3 (Web UI).
+
+### Session 2026-06-08
+
+- Q: 大图预览右侧展示哪些结构化数据？ → A: 展示全部 AI 生成字段（caption_short, caption_long, scene, tags, main_subjects, activities, style_labels, quality_flags, people_count, taken_at），其中 caption_short、tags、scene 可编辑。
+- Q: 编辑数据后如何保存？ → A: 直接保存用户输入到数据库，不经过 LLM 重新生成。
 
 **Constitution Alignment**:
 - **Principle I** (搜索时省钱): Complex semantic queries (<15% of searches) use CLIP vector search; 80%+ remain text-only.
@@ -60,9 +65,10 @@ As a user, I want to understand why a photo was returned as a search result, so 
 ### Edge Cases
 
 - What happens when the gallery has no photos? (Show "暂无照片，请先运行 albumind index")
-- How does pagination handle very large photo sets (10,000+)? (Default page size 20, configurable)
-- What if CLIP vector search takes too long? (Show progress indicator, 3s timeout)
-- How does "我之前胖的照片" work on photos of different people? (CLIP searches visual similarity, not identity)
+- How does pagination handle very large photo sets (10,000+)? (Page numbers truncated with "...", e.g., 1 2 3 ... 10)
+- What happens when editing and saving fails? (Show error toast, keep edit state)
+- What happens when the photo file no longer exists? (Show placeholder "📷 照片不可用" in the preview modal)
+- How does preview handle very large images? (Image max-width: 60vw, scrollable if needed)
 
 ## Requirements *(mandatory)*
 
@@ -70,21 +76,28 @@ As a user, I want to understand why a photo was returned as a search result, so 
 
 - **FR-001**: System MUST display all photos as a paginated gallery on the web home page, default 20 photos per page
 - **FR-002**: System MUST provide a `GET /api/photos` endpoint that returns paginated photo list (page, page_size, total, photos[])
-- **FR-003**: Pagination MUST work without page reload (fetch next page via API, append to DOM)
-- **FR-004**: System MUST display search result explanation showing which keywords matched (e.g., "匹配: 花") [FR-006]
+- **FR-003**: Pagination MUST use page number controls (上一页/下一页 + 页码) instead of infinite scroll / load-more
+- **FR-004**: System MUST display search result explanation showing which keywords matched (e.g., "匹配: 花")
+- **FR-005**: Photo preview modal MUST show the full image without cropping, with structured metadata panel on the right side
+- **FR-006**: Preview metadata panel MUST display all AI-generated fields: caption_short, caption_long, scene, tags, main_subjects, activities, style_labels, quality_flags, people_count, taken_at
+- **FR-007**: caption_short, tags, and scene MUST be editable inline in the preview modal
+- **FR-008**: Edits MUST be saved directly to the database via a `PUT /api/photos/{id}` endpoint
+- **FR-009**: Gallery pagination MUST show page numbers with 上一页/下一页 buttons
 
 ### Key Entities
 
-- **PhotoGallery**: Paginated collection of all photos, with page number, page size, total count
-- **SemanticSearchResult**: Extended search result with match type (text/vector/hybrid) and explanation text
+- **PhotoGallery**: Paginated collection of all photos, with page number, page size, total count, total_pages
+- **PhotoPreview**: Large photo view with editable metadata panel on the right side
 
 ## Success Criteria *(mandatory)*
 
 ### Measurable Outcomes
 
 - **SC-001**: Gallery page loads first 20 photos in under 1 second
-- **SC-002**: Gallery pagination through 45 photos requires no more than 3 clicks
+- **SC-002**: Gallery pagination with page numbers allows navigating to any page in 1 click
 - **SC-003**: Search result explanations clearly show which keywords matched
+- **SC-004**: Photo preview shows full image and all metadata fields on the right
+- **SC-005**: Users can edit caption, tags, and scene and save changes to database
 
 ## Assumptions
 
