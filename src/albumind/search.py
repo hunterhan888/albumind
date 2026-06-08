@@ -420,30 +420,62 @@ class SearchEngine:
                         sql3, partial_params
                     ).fetchall()
 
-                    def count_matches(row):
+                    # Compute IDF weights: rarer chars contribute more
+                    total_all = self.storage.conn.execute(
+                        "SELECT COUNT(*) as c FROM photos"
+                    ).fetchone()["c"] or 1
+
+                    def char_freq(ch: str) -> float:
+                        likes = " OR ".join(
+                            f"{f} LIKE ?" for f in fields
+                        )
+                        row = self.storage.conn.execute(
+                            f"SELECT COUNT(*) as c FROM photos "
+                            f"WHERE {likes}",
+                            [f"%{ch}%"] * len(fields),
+                        ).fetchone()
+                        return (row["c"] / total_all) if row else 0
+
+                    import math
+                    idf_weights = {
+                        t: math.log(
+                            1.0 + (1.0 - min(char_freq(t), 0.99))
+                            / max(char_freq(t), 0.01)
+                        )
+                        for t in content_chars
+                    }
+
+                    def score_row(row):
                         text = " ".join(
                             str(row.get(f, "")) for f in fields
                         )
-                        return sum(
-                            1 for t in content_chars if t in text
+                        matched = [
+                            t for t in content_chars
+                            if t in text
+                        ]
+                        return (
+                            len(matched),  # primary: count
+                            sum(idf_weights.get(t, 1.0)
+                                for t in matched),  # secondary: weight
                         )
 
                     scored = [
-                        (r, count_matches(r))
+                        (r, *score_row(r))
                         for r in candidate_rows
                     ]
                     min_match = max(
                         1, (len(content_chars) + 1) // 2
                     )
                     scored = [
-                        (r, c) for r, c in scored
+                        (r, c, w) for r, c, w in scored
                         if c >= min_match
                     ]
-                    scored.sort(key=lambda x: -x[1])
+                    # Sort by count DESC, then by weight DESC
+                    scored.sort(key=lambda x: (-x[1], -x[2]))
 
                     partial_rows = [
                         dict(r, _match_count=c)
-                        for r, c in scored[
+                        for r, c, w in scored[
                             :rem3 - len(bigram_rows)
                               - len(content_rows)
                         ]
