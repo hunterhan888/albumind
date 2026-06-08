@@ -41,6 +41,17 @@ class IndexingConfig(BaseModel):
     db_path: str = "./albumind.db"
 
 
+class VoiceConfig(BaseModel):
+    """Voice/speech recognition configuration."""
+
+    provider: str = "doubao"
+    app_id: str = ""
+    access_token: str = ""
+    secret_key: str = ""
+    api_url: str = "https://openspeech.bytedance.com/api/v1/asr"
+    cluster: Optional[str] = None
+
+
 class AppConfig(BaseModel):
     """Top-level application configuration."""
 
@@ -48,6 +59,7 @@ class AppConfig(BaseModel):
     indexing: IndexingConfig = pydantic.Field(
         default_factory=IndexingConfig
     )
+    voice: VoiceConfig = pydantic.Field(default_factory=VoiceConfig)
 
 
 def _substitute_env_vars(value: str) -> str:
@@ -169,6 +181,13 @@ def load_config(paths: Optional[list[str]] = None) -> AppConfig:
         indexing_data = data.get("indexing", {})
         for key, value in indexing_data.items():
             setattr(config.indexing, key, value)
+
+        # Merge voice config
+        voice_data = data.get("voice", {})
+        for key, value in voice_data.items():
+            if isinstance(value, str):
+                value = _substitute_env_vars(value)
+            setattr(config.voice, key, value)
 
     # Resolve API keys from env vars as fallback
     for name, provider in config.llm.providers.items():

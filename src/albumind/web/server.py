@@ -13,6 +13,11 @@ from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 
+import json
+import base64
+
+import httpx
+
 from albumind.config import load_config
 from albumind.search import SearchEngine
 from albumind.storage import Storage
@@ -191,6 +196,108 @@ async def search(
     }
 
     return response
+
+
+class VoiceRequest(BaseModel):
+    audio_data: str  # base64 encoded wav audio
+
+
+@app.post("/api/voice")
+async def voice_to_text(req: VoiceRequest) -> dict:
+    """Convert speech audio to text using Doubao (Volcengine) ASR API."""
+    config = load_config()
+    vc = config.voice
+
+    if not vc.app_id or not vc.access_token:
+        raise HTTPException(
+            status_code=400,
+            detail="Voice API not configured. Set voice.app_id and voice.access_token in albumind.toml",
+        )
+
+    try:
+        audio_bytes = base64.b64decode(req.audio_data)
+    except Exception:
+        raise HTTPException(status_code=400, detail="Invalid audio data")
+
+    headers = {
+        "Authorization": f"Bearer;AccessToken={vc.access_token}",
+        "Content-Type": "audio/wav",
+    }
+
+    import uuid
+
+    # Build request based on Volcengine ASR API format
+    audio_b64 = base64.b64encode(audio_bytes).decode()
+    payload = {
+        "app": {
+            "appid": vc.app_id,
+            "token": vc.access_token,
+        },
+        "user": {"uid": "albumind"},
+        "audio": {
+            "format": "wav",
+            "rate": 16000,
+            "channel": 1,
+            "data": audio_b64,
+        },
+        "request": {
+            "reqid": str(uuid.uuid4()),
+            "model": "general",
+            "nbest": 1,
+            "sequence": 1,
+        },
+    }
+    # Add cluster if configured
+    cluster = getattr(vc, "cluster", None) or getattr(vc, "app_cluster", None)
+    if cluster:
+        payload["app"]["cluster"] = cluster
+
+    try:
+        async with httpx.AsyncClient(timeout=30.0) as client:
+            # Doubao ASR API expects multipart: json payload + audio file
+            files = {
+                "json": (None, json.dumps(payload), "application/json"),
+                "audio": ("audio.wav", audio_bytes, "audio/wav"),
+            }
+            resp = await client.post(
+                vc.api_url,
+                headers={"Authorization": headers["Authorization"]},
+                files=files,
+            )
+
+        if resp.status_code != 200:
+            logger.error(
+                "Doubao ASR error: %d %s",
+                resp.status_code, resp.text[:200],
+            )
+            raise HTTPException(
+                status_code=502,
+                detail=f"Speech recognition failed: HTTP {resp.status_code}",
+            )
+
+        result = resp.json()
+        # Extract transcribed text
+        texts = []
+        for r in result.get("result", []):
+            texts.append(r.get("text", ""))
+        text = " ".join(texts) or result.get("text", "")
+
+        if not text:
+            raise HTTPException(
+                status_code=502,
+                detail="Speech recognition returned empty result",
+            )
+
+        return {"text": text.strip()}
+
+    except httpx.TimeoutException:
+        raise HTTPException(
+            status_code=504, detail="Speech recognition timed out"
+        )
+    except httpx.RequestError as e:
+        raise HTTPException(
+            status_code=502, detail=f"Speech recognition failed: {e}"
+        )
 
 
 class PhotoUpdateRequest(BaseModel):
