@@ -146,34 +146,92 @@ class SearchEngine:
         has_cjk = any(self._has_cjk(t) for t in terms)
 
         if has_cjk:
-            # For CJK queries: split into individual characters for
-            # better matching. "小黄鸭" → ["小", "黄", "鸭"]
-            # Then use LIKE with AND (all must match)
+            # For CJK queries: prefer exact phrase match, fall back
+            # to individual character AND for wider recall.
+            # e.g., "小黄" should match "黄色小鸭" (both chars in same field)
+            # but not photos where 小 and 黄 are in different fields.
             cjk_terms = []
+            original_terms = []  # Full original query words for exact match
             for term in terms:
                 if self._has_cjk(term):
+                    original_terms.append(term)
                     # Split CJK into individual characters
                     for c in term:
                         if c.strip():
                             cjk_terms.append(c)
                 else:
                     cjk_terms.append(term)
+                    original_terms.append(term)
 
-            and_clauses = " AND ".join(
+            # Step 1: Try exact phrase match first (highest relevance)
+            exact_clauses = " OR ".join(
                 f"(caption_short LIKE ? OR caption_long LIKE ? "
                 f"OR tags LIKE ? OR scene LIKE ? "
                 f"OR main_subjects LIKE ?)"
-                for _ in cjk_terms
+                for _ in original_terms
             )
-            params = []
-            for term in cjk_terms:
+            exact_params = []
+            for term in original_terms:
                 pattern = f"%{term}%"
-                params.extend([pattern] * 5)
+                exact_params.extend([pattern] * 5)
 
-            sql = f"SELECT * FROM photos WHERE {and_clauses} LIMIT ?"
-            params.append(limit)
-            rows = self.storage.conn.execute(sql, params).fetchall()
-            return rows
+            sql_exact = (
+                f"SELECT * FROM photos WHERE {exact_clauses} "
+                f"LIMIT ?"
+            )
+            exact_params.append(limit)
+            exact_rows = self.storage.conn.execute(
+                sql_exact, exact_params
+            ).fetchall()
+
+            if len(exact_rows) >= limit:
+                return exact_rows
+
+            # Step 2: Individual character AND — require all chars in
+            # the SAME field to avoid cross-field false matches.
+            # e.g., 小 in caption + 黄 in tags should NOT match.
+            exact_ids = set(r["id"] for r in exact_rows)
+
+            # Build conditions: each field must contain ALL cjk_terms
+            fields = [
+                "caption_short", "caption_long", "tags",
+                "scene", "main_subjects",
+            ]
+            field_conditions = []
+            for field in fields:
+                field_and = " AND ".join(
+                    f"{field} LIKE ?" for _ in cjk_terms
+                )
+                field_conditions.append(f"({field_and})")
+
+            or_clause = " OR ".join(field_conditions)
+
+            params = []
+            for field in fields:
+                for term in cjk_terms:
+                    params.append(f"%{term}%")
+
+            # Exclude already-found exact matches
+            if exact_ids:
+                placeholders = ",".join(
+                    "?" for _ in exact_ids
+                )
+                or_clause += f" AND id NOT IN ({placeholders})"
+                for eid in exact_ids:
+                    params.append(eid)
+
+            remaining = limit - len(exact_rows)
+            sql = (
+                f"SELECT * FROM photos WHERE {or_clause} "
+                f"LIMIT ?"
+            )
+            params.append(remaining)
+            char_rows = self.storage.conn.execute(
+                sql, params
+            ).fetchall()
+
+            # Return exact matches first, then character-level matches
+            return exact_rows + char_rows
 
         else:
             # For English queries: use FTS5 with BM25 ranking
