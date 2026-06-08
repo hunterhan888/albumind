@@ -34,7 +34,10 @@ description: "Task list for 005-deepseek-llm-search"
 - [ ] T003 [US1] Update annotation prompt in `src/albumind/annotator/providers/qwen.py`: add instructions for human-centric descriptions (age, appearance, expression, activity, natural language terms like "帅哥", "老人", "小孩")
 - [ ] T004 [P] [US1] Add `indexing_prompt_template` config field to `IndexingConfig` in `src/albumind/config.py`, defaulting to the improved prompt, allowing user customization via `albumind.toml`
 - [ ] T005 [US1] Wire the configurable prompt into `QwenProvider.annotate()` in `src/albumind/annotator/providers/qwen.py`: load prompt from config or use hardcoded default
-- [ ] T006 [US1] Test: run `albumind index --force` on test_photos/ and verify new annotations have improved human descriptions (spot-check 5-10 photos)
+- [ ] T006 [US1] Re-index test_photos/ with improved prompt (`albumind index --force`), then run comparison:
+  - Compare old vs new annotations (capture old from git or backup)
+  - Measure: word count, tag count, specificity (check if tags include human terms like "男子"/"老人"/"小孩")
+  - Report pass/fail: ≥80% of photos show improvement in at least 2 of 3 metrics
 
 **Checkpoint**: Re-indexed photos show more natural, human-centric descriptions
 
@@ -134,6 +137,7 @@ description: "Task list for 005-deepseek-llm-search"
 - [ ] T019 Verify all existing 20 unit tests still pass after changes
 - [ ] T020 Handle empty database edge case: `/api/search/llm` with no photos returns empty results gracefully (already covered by T008's error handling)
 - [ ] T021 Handle DeepSeek API rate limiting (429): log warning, return fallback text results with "搜索太频繁，请稍后再试" notice
+- [ ] T022 Add SC3 performance benchmark test in `tests/test_search.py`: mock DeepSeek API, call search with 200 mock photos, assert <10s response
 
 ---
 
