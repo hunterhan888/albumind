@@ -204,14 +204,23 @@ class VoiceRequest(BaseModel):
 
 @app.post("/api/voice")
 async def voice_to_text(req: VoiceRequest) -> dict:
-    """Convert speech audio to text using Doubao (Volcengine) ASR API."""
+    """Convert speech audio to text using Doubao streaming ASR.
+
+    Uses Volcengine SAUC binary WebSocket protocol:
+    - Binary frames with custom header + gzip-compressed JSON payload
+    - Auth via HTTP headers (X-Api-*)
+    - v3 endpoint with sequential audio segments
+    """
     config = load_config()
     vc = config.voice
 
-    if not vc.app_id or not vc.access_token:
+    app_key = vc.app_id
+    access_key = vc.access_token
+
+    if not app_key or not access_key:
         raise HTTPException(
             status_code=400,
-            detail="Voice API not configured. Set voice.app_id and voice.access_token in albumind.toml",
+            detail="Voice API not configured. Check albumind.toml [voice]",
         )
 
     try:
@@ -219,84 +228,244 @@ async def voice_to_text(req: VoiceRequest) -> dict:
     except Exception:
         raise HTTPException(status_code=400, detail="Invalid audio data")
 
-    headers = {
-        "Authorization": f"Bearer;AccessToken={vc.access_token}",
-        "Content-Type": "audio/wav",
-    }
-
+    import gzip
+    import struct
     import uuid
+    import json as json_mod
+    import asyncio
 
-    # Build request based on Volcengine ASR API format
-    audio_b64 = base64.b64encode(audio_bytes).decode()
-    payload = {
-        "app": {
-            "appid": vc.app_id,
-            "token": vc.access_token,
-        },
-        "user": {"uid": "albumind"},
-        "audio": {
-            "format": "wav",
-            "rate": 16000,
-            "channel": 1,
-            "data": audio_b64,
-        },
-        "request": {
-            "reqid": str(uuid.uuid4()),
-            "model": "general",
-            "nbest": 1,
-            "sequence": 1,
-        },
-    }
-    # Add cluster if configured
-    cluster = getattr(vc, "cluster", None) or getattr(vc, "app_cluster", None)
-    if cluster:
-        payload["app"]["cluster"] = cluster
+    ws_url = vc.api_url or "wss://openspeech.bytedance.com/api/v3/sauc/bigmodel_nostream"
+    reqid = str(uuid.uuid4())
+    seq = 1
+
+    def _build_header(msg_type: int, flags: int, serial: int = 1, compress: int = 1) -> bytes:
+        """Build the 4-byte binary header."""
+        h = bytearray()
+        h.append((1 << 4) | 1)           # protocol version + header size
+        h.append((msg_type << 4) | flags)  # message type + flags
+        h.append((serial << 4) | compress) # serialization + compression
+        h.append(0x00)                     # reserved
+        return bytes(h)
+
+    def _build_full_request() -> bytes:
+        nonlocal seq
+        payload = {
+            "user": {"uid": "albumind"},
+            "audio": {
+                "format": "wav",
+                "codec": "raw",
+                "rate": 16000, "bits": 16, "channel": 1,
+            },
+            "request": {
+                "model_name": "bigmodel",
+                "enable_itn": True,
+                "enable_punc": True,
+                "enable_ddc": True,
+                "show_utterances": True,
+                "enable_nonstream": True,
+            },
+        }
+        payload_bytes = json_mod.dumps(payload).encode()
+        compressed = gzip.compress(payload_bytes)
+
+        header = _build_header(
+            msg_type=0b0001,       # CLIENT_FULL_REQUEST
+            flags=0b0001,          # POS_SEQUENCE
+        )
+        frame = bytearray()
+        frame.extend(header)
+        frame.extend(struct.pack(">i", seq))
+        frame.extend(struct.pack(">I", len(compressed)))
+        frame.extend(compressed)
+        seq += 1
+        return bytes(frame)
+
+    def _build_audio_segment(segment: bytes, is_last: bool = False) -> bytes:
+        nonlocal seq
+        if is_last:
+            flags = 0b0011  # NEG_WITH_SEQUENCE
+            s = -seq
+        else:
+            flags = 0b0001  # POS_SEQUENCE
+            s = seq
+
+        header = _build_header(
+            msg_type=0b0010,       # CLIENT_AUDIO_ONLY_REQUEST
+            flags=flags,
+        )
+        compressed = gzip.compress(segment)
+
+        frame = bytearray()
+        frame.extend(header)
+        frame.extend(struct.pack(">i", s))
+        frame.extend(struct.pack(">I", len(compressed)))
+        frame.extend(compressed)
+        if not is_last:
+            seq += 1
+        return bytes(frame)
+
+    def _parse_response(msg: bytes) -> dict:
+        """Parse binary response from server."""
+        if len(msg) < 4:
+            return {"code": -1, "text": ""}
+
+        header_size = msg[0] & 0x0f
+        msg_type = msg[1] >> 4
+        flags = msg[1] & 0x0f
+        compression = msg[2] & 0x0f
+
+        payload = msg[header_size * 4:]
+
+        result = {"code": 0, "text": "", "is_last": False}
+
+        # Parse flags
+        if flags & 0x01:
+            if len(payload) >= 4:
+                result["payload_sequence"] = struct.unpack(">i", payload[:4])[0]
+                payload = payload[4:]
+        if flags & 0x02:
+            result["is_last"] = True
+        if flags & 0x04:
+            if len(payload) >= 4:
+                result["event"] = struct.unpack(">i", payload[:4])[0]
+                payload = payload[4:]
+
+        # Parse payload size for response messages
+        if msg_type == 0b1001:  # SERVER_FULL_RESPONSE
+            if len(payload) >= 4:
+                result["payload_size"] = struct.unpack(">I", payload[:4])[0]
+                payload = payload[4:]
+        elif msg_type == 0b1111:  # SERVER_ERROR_RESPONSE
+            if len(payload) >= 8:
+                result["code"] = struct.unpack(">i", payload[:4])[0]
+                result["payload_size"] = struct.unpack(">I", payload[4:8])[0]
+                payload = payload[8:]
+
+        if not payload:
+            return result
+
+        # Decompress
+        if compression == 1:
+            try:
+                payload = gzip.decompress(payload)
+            except Exception:
+                return result
+
+        # Parse JSON
+        try:
+            data = json_mod.loads(payload.decode("utf-8"))
+            result["data"] = data
+            # Extract text
+            text_parts = []
+            if "result" in data:
+                for r in data["result"]:
+                    for t in r.get("texts", []):
+                        text_parts.append(t.get("text", ""))
+                    text_parts.append(r.get("text", ""))
+            result["text"] = "".join(text_parts)
+        except Exception:
+            pass
+
+        return result
+
+    # Read WAV info for segment sizing
+    def _get_wav_info(wav_data: bytes) -> tuple:
+        if len(wav_data) < 44:
+            return (1, 2, 16000, len(wav_data) // 2)
+        channels = struct.unpack("<H", wav_data[22:24])[0]
+        sample_rate = struct.unpack("<I", wav_data[24:28])[0]
+        bits = struct.unpack("<H", wav_data[34:36])[0]
+        return (channels, bits // 8, sample_rate, 0)
 
     try:
-        async with httpx.AsyncClient(timeout=30.0) as client:
-            # Doubao ASR API expects multipart: json payload + audio file
-            files = {
-                "json": (None, json.dumps(payload), "application/json"),
-                "audio": ("audio.wav", audio_bytes, "audio/wav"),
-            }
-            resp = await client.post(
-                vc.api_url,
-                headers={"Authorization": headers["Authorization"]},
-                files=files,
-            )
+        import aiohttp
 
-        if resp.status_code != 200:
-            logger.error(
-                "Doubao ASR error: %d %s",
-                resp.status_code, resp.text[:200],
-            )
+        channels, samp_width, frame_rate, _ = _get_wav_info(audio_bytes)
+        segment_size = channels * samp_width * frame_rate * 200 // 1000  # 200ms
+        if segment_size <= 0:
+            segment_size = 6400  # fallback: 200ms of 16kHz mono 16-bit
+
+        headers = {
+            "X-Api-Resource-Id": "volc.seedasr.sauc.duration",
+            "X-Api-Request-Id": reqid,
+            "X-Api-Access-Key": access_key,
+            "X-Api-App-Key": app_key,
+        }
+
+        async with aiohttp.ClientSession() as session:
+            async with session.ws_connect(
+                ws_url, headers=headers, timeout=30.0,
+                max_msg_size=10_000_000,
+            ) as ws:
+                # Step 1: Send full client request
+                full_req = _build_full_request()
+                await ws.send_bytes(full_req)
+
+                # Step 2: Extract PCM data from WAV
+                audio_data = audio_bytes
+                if len(audio_data) > 44 and audio_data[:4] == b"RIFF":
+                    # Extract PCM from WAV data chunk
+                    pos = 12
+                    while pos < len(audio_data) - 8:
+                        chunk_id = audio_data[pos:pos+4]
+                        chunk_size = struct.unpack("<I", audio_data[pos+4:pos+8])[0]
+                        if chunk_id == b"data":
+                            audio_data = audio_data[pos+8:pos+8+chunk_size]
+                            break
+                        pos += 8 + chunk_size
+
+                # Send PCM segments
+                for offset in range(0, len(audio_data), segment_size):
+                    segment = audio_data[offset:offset + segment_size]
+                    is_last = (offset + segment_size >= len(audio_data))
+                    seg_frame = _build_audio_segment(segment, is_last=is_last)
+                    await ws.send_bytes(seg_frame)
+                    if not is_last:
+                        await asyncio.sleep(0.1)
+
+                # Step 3: Receive results
+                result_text = ""
+                async for msg in ws:
+                    if msg.type == aiohttp.WSMsgType.BINARY:
+                        resp = _parse_response(msg.data)
+                        if resp["text"]:
+                            result_text += resp["text"]
+                        if resp.get("code", 0) != 0:
+                            error_msg = ""
+                            if "data" in resp:
+                                error_msg = resp["data"].get("message", str(resp))
+                            logger.error(
+                                "Doubao ASR error: code=%d msg=%s",
+                                resp["code"], error_msg,
+                            )
+                            if not result_text:
+                                raise HTTPException(
+                                    status_code=502,
+                                    detail=f"Speech recognition failed: {error_msg}",
+                                )
+                            break
+                        if resp["is_last"]:
+                            break
+                    elif msg.type == aiohttp.WSMsgType.CLOSED:
+                        break
+                    elif msg.type == aiohttp.WSMsgType.ERROR:
+                        break
+
+        if not result_text:
             raise HTTPException(
                 status_code=502,
-                detail=f"Speech recognition failed: HTTP {resp.status_code}",
+                detail="Speech recognition returned no text",
             )
 
-        result = resp.json()
-        # Extract transcribed text
-        texts = []
-        for r in result.get("result", []):
-            texts.append(r.get("text", ""))
-        text = " ".join(texts) or result.get("text", "")
+        return {"text": result_text.strip()}
 
-        if not text:
-            raise HTTPException(
-                status_code=502,
-                detail="Speech recognition returned empty result",
-            )
-
-        return {"text": text.strip()}
-
-    except httpx.TimeoutException:
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error("Doubao ASR error: %s", e)
         raise HTTPException(
-            status_code=504, detail="Speech recognition timed out"
-        )
-    except httpx.RequestError as e:
-        raise HTTPException(
-            status_code=502, detail=f"Speech recognition failed: {e}"
+            status_code=502,
+            detail=f"Speech recognition failed: {e}",
         )
 
 

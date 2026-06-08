@@ -48,8 +48,7 @@ class VoiceConfig(BaseModel):
     app_id: str = ""
     access_token: str = ""
     secret_key: str = ""
-    api_url: str = "https://openspeech.bytedance.com/api/v1/asr"
-    cluster: Optional[str] = None
+    api_url: str = "wss://openspeech.bytedance.com/api/v3/sauc/bigmodel_nostream"
 
 
 class AppConfig(BaseModel):
