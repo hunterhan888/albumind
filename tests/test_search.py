@@ -62,12 +62,12 @@ def db_path():
 
 
 def test_search_basic(db_path):
-    """Test basic search returns matching results."""
+    """Test basic FTS5 text search returns matching results."""
     engine = SearchEngine(db_path)
-    results = engine.search("beach", threshold=100)
+    results = engine.search("beach")
     assert len(results.results) > 0
-    # May be "text" or "semantic" depending on LLM availability
-    assert results.search_type in ("text", "semantic")
+    assert results.search_type == "text"
+    assert all("beach" in r.tags for r in results.results)
     engine.close()
 
 
@@ -133,10 +133,11 @@ def test_search_long_query_truncation(db_path):
 
 
 def test_search_threshold_logic(db_path):
-    """Test that threshold controls expansion triggering."""
+    """Test that threshold controls vector search triggering."""
     engine = SearchEngine(db_path)
-    # With low threshold, text-only results returned
-    results = engine.search("beach", threshold=0)
+    # With high threshold (100), vector search would trigger
+    # But CLIP isn't available, so it stays text-only
+    results = engine.search("beach", threshold=100)
     assert results.search_type == "text"
     engine.close()
 
