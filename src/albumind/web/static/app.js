@@ -309,7 +309,7 @@ examples.forEach(el => el.addEventListener('click', () => { searchInput.value=el
 function showGallery() { show(galleryEl); hide(resultsEl); }
 function showSearchView() { hide(galleryEl); show(resultsEl); }
 const _origSearch = doSearch;
-doSearch = function(q) { showSearchView(); _origSearch(q); };
+doSearch = function(q) { if (!q || !q.trim()) return; showSearchView(); _origSearch(q); };
 searchInput.addEventListener('search', function() { if (!this.value) showGallery(); });
 
 // ====== Init ======
