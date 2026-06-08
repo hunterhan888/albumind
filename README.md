@@ -123,6 +123,48 @@ test_photos/             # 测试用照片
 - **并行处理**：批处理大小默认 1，最大 5，受 API 速率限制影响
 - **Local Provider**：需要先安装 Ollama 并下载模型
 
+## Web 界面
+
+```bash
+# 启动 Web 服务器
+PYTHONPATH=src python -m albumind.web.server
+```
+
+打开 **http://localhost:8000** 即可搜索照片。
+
+### 功能
+- 🔍 自然语言搜索（文本输入）
+- 🎤 语音输入（Chrome/Edge 浏览器）
+- 🖼️ 照片缩略图网格展示
+- 🔎 点击缩略图查看大图和元数据
+- 💡 示例搜索建议一键点击
+
+## 项目结构
+
+```
+src/albumind/
+├── main.py              # CLI 入口
+├── scanner.py           # 目录扫描 + 文件完整性校验
+├── exif.py              # EXIF 元数据提取
+├── annotator/           # LLM 标注抽象层
+│   └── providers/       #   Provider 实现 (Qwen, Kimi, MiniMax, Local)
+├── embedding.py         # CLIP 嵌入生成
+├── storage.py           # SQLite 存储层
+├── models.py            # Pydantic 数据模型
+├── config.py            # 配置管理
+├── search.py            # 搜索引擎 (FTS5 + CLIP 向量)
+├── progress.py          # 进度显示
+└── web/                 # Web 界面
+    ├── server.py        # FastAPI 后端
+    └── static/          # 前端文件
+        ├── index.html
+        ├── style.css
+        └── app.js
+
+tests/                   # 测试 (17 个)
+test_photos/             # 测试用照片
+```
+
 ## 许可证
 
 MIT

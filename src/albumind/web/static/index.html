@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Albumind — 自然语言照片搜索</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<div id="app">
+  <header>
+    <h1>Albumind</h1>
+    <p class="subtitle">自然语言照片搜索</p>
+  </header>
+
+  <main>
+    <div id="search-container">
+      <div id="search-box">
+        <input
+          type="text"
+          id="search-input"
+          placeholder="描述你想找的照片..."
+          autofocus
+        />
+        <button id="mic-btn" title="语音输入" aria-label="语音输入">🎤</button>
+        <button id="search-btn">搜索</button>
+      </div>
+      <div id="examples">
+        <span class="example" data-query="海滩">海滩</span>
+        <span class="divider">•</span>
+        <span class="example" data-query="日落">日落</span>
+        <span class="divider">•</span>
+        <span class="example" data-query="夜景">夜景</span>
+        <span class="divider">•</span>
+        <span class="example" data-query="跑步">跑步</span>
+        <span class="divider">•</span>
+        <span class="example" data-query="猫">猫</span>
+        <span class="divider">•</span>
+        <span class="example" data-query="美食">美食</span>
+      </div>
+    </div>
+
+    <div id="status-bar"></div>
+
+    <div id="results">
+      <div id="empty-state">
+        <div class="empty-icon">🔍</div>
+        <p>输入自然语言描述，搜索你的照片</p>
+      </div>
+      <div id="loading" class="hidden">
+        <div class="spinner"></div>
+        <span>搜索中...</span>
+      </div>
+      <div id="error-state" class="hidden"></div>
+      <div id="results-grid"></div>
+    </div>
+  </main>
+
+  <!-- Photo Preview Modal -->
+  <div id="photo-modal" class="modal hidden">
+    <div class="modal-backdrop"></div>
+    <div class="modal-content">
+      <button id="modal-close" class="modal-close-btn" aria-label="关闭">&times;</button>
+      <div class="modal-body">
+        <div class="modal-image-container">
+          <img id="modal-image" src="" alt="照片预览" />
+        </div>
+        <div class="modal-meta">
+          <h3 id="modal-caption"></h3>
+          <div id="modal-scene" class="meta-tag"></div>
+          <div id="modal-tags" class="meta-tags"></div>
+          <div id="modal-score" class="meta-score"></div>
+          <div id="modal-caption-long" class="meta-description"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script src="/static/app.js"></script>
+</body>
+</html>
