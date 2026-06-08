@@ -1,6 +1,6 @@
-/* Albumind Web UI — Search, voice input, photo preview */
+/* Albumind Web UI — Search, gallery, preview, edit */
 
-// ====== DOM References ======
+// ====== DOM ======
 const searchInput = document.getElementById('search-input');
 const searchBtn = document.getElementById('search-btn');
 const micBtn = document.getElementById('mic-btn');
@@ -12,354 +12,222 @@ const statusBar = document.getElementById('status-bar');
 const examples = document.querySelectorAll('.example');
 const modal = document.getElementById('photo-modal');
 const modalImage = document.getElementById('modal-image');
-const modalCaption = document.getElementById('modal-caption');
-const modalScene = document.getElementById('modal-scene');
-const modalTags = document.getElementById('modal-tags');
-const modalScore = document.getElementById('modal-score');
-const modalCaptionLong = document.getElementById('modal-caption-long');
 const modalClose = document.getElementById('modal-close');
+const galleryGrid = document.getElementById('gallery-grid');
+const galleryEmpty = document.getElementById('gallery-empty');
+const galleryLoading = document.getElementById('gallery-loading');
+const galleryError = document.getElementById('gallery-error');
+const galleryPagination = document.getElementById('gallery-pagination');
+const pageNumbers = document.getElementById('page-numbers');
+const pagePrev = document.getElementById('page-prev');
+const pageNext = document.getElementById('page-next');
+const galleryEl = document.getElementById('gallery');
+const resultsEl = document.getElementById('results');
 
-// ====== Utility Functions ======
-function escapeHtml(text) {
-  const div = document.createElement('div');
-  div.textContent = text;
-  return div.innerHTML;
+// Meta panel refs
+const metaCaption = document.getElementById('meta-caption');
+const metaCaptionLong = document.getElementById('meta-caption-long');
+const metaScene = document.getElementById('meta-scene');
+const metaTags = document.getElementById('meta-tags');
+const metaTagInput = document.getElementById('meta-tag-input');
+const metaSubjects = document.getElementById('meta-subjects');
+const metaActivities = document.getElementById('meta-activities');
+const metaStyles = document.getElementById('meta-styles');
+const metaQuality = document.getElementById('meta-quality');
+const metaPeople = document.getElementById('meta-people');
+const metaTaken = document.getElementById('meta-taken');
+const metaGps = document.getElementById('meta-gps');
+const metaSaveBtn = document.getElementById('meta-save-btn');
+const metaSaveStatus = document.getElementById('meta-save-status');
+
+// ====== Utils ======
+function escapeHtml(t) {
+  const d = document.createElement('div');
+  d.textContent = t;
+  return d.innerHTML;
 }
-
-function show(element) { element.classList.remove('hidden'); }
-function hide(element) { element.classList.add('hidden'); }
-
-function setStatus(text) { statusBar.textContent = text; }
+function show(el) { el.classList.remove('hidden'); }
+function hide(el) { el.classList.add('hidden'); }
+function setStatus(t) { statusBar.textContent = t; }
 
 // ====== Search ======
 async function doSearch(query) {
   if (!query || !query.trim()) return;
-
-  hide(emptyState);
-  hide(errorState);
-  hide(resultsGrid);
-  show(loadingEl);
-  searchBtn.disabled = true;
-  setStatus('搜索中...');
-
-  const params = new URLSearchParams({ q: query.trim(), limit: 20 });
+  hide(emptyState); hide(errorState); hide(resultsGrid);
+  show(loadingEl); searchBtn.disabled = true; setStatus('搜索中...');
 
   try {
-    const response = await fetch(`/api/search?${params}`);
-    const data = await response.json();
-
-    hide(loadingEl);
-    searchBtn.disabled = false;
-
-    if (!response.ok) {
-      showError(data.detail || '搜索失败，请重试');
-      return;
-    }
-
-    if (data.total === 0) {
-      showEmpty('未找到匹配的照片。');
-      setStatus('');
-      return;
-    }
-
-    renderResults(data);
-    setStatus(`找到 ${data.total} 张照片 (${data.duration_ms}ms, ${data.search_type === 'text' ? '文本' : data.search_type === 'vector' ? '语义' : '混合'}搜索)`);
-
-  } catch (err) {
-    hide(loadingEl);
-    searchBtn.disabled = false;
+    const r = await fetch(`/api/search?${new URLSearchParams({q:query.trim(), limit:20})}`);
+    const d = await r.json();
+    hide(loadingEl); searchBtn.disabled = false;
+    if (!r.ok) { showError(d.detail||'搜索失败'); return; }
+    if (d.total === 0) { showEmpty('未找到匹配的照片。'); setStatus(''); return; }
+    renderResults(d);
+    const t = d.search_type === 'text' ? '文本' : d.search_type === 'vector' ? '语义' : '混合';
+    setStatus(`找到 ${d.total} 张照片 (${d.duration_ms}ms, ${t}搜索)`);
+  } catch (_) {
+    hide(loadingEl); searchBtn.disabled = false;
     showError('连接失败，请确认服务器正在运行。');
-    console.error('Search error:', err);
   }
 }
 
 function renderResults(data) {
   resultsGrid.innerHTML = '';
-  hide(emptyState);
-  hide(errorState);
-  show(resultsGrid);
-
-  for (const photo of data.results) {
+  hide(emptyState); hide(errorState); show(resultsGrid);
+  for (const p of data.results) {
     const card = document.createElement('div');
     card.className = 'photo-card';
-    card.dataset.photoUrl = photo.photo_url;
-
-    const tags = (photo.tags || []).slice(0, 3).join(', ');
-    const displayName = photo.file_name.length > 25
-      ? photo.file_name.substring(0, 22) + '...'
-      : photo.file_name;
-
     card.innerHTML = `
-      <img src="${escapeHtml(photo.photo_url)}"
-           alt="${escapeHtml(photo.caption_short)}"
-           loading="lazy"
-           onerror="this.parentElement.innerHTML='<div class=\\'card-body\\'><p style=\\'padding:40px;text-align:center;color:#999\\'>📷 照片不可用</p></div>'"
-      />
+      <img src="${escapeHtml(p.photo_url)}" alt="${escapeHtml(p.caption_short)}" loading="lazy"
+        onerror="this.innerHTML='<p style=padding:40px;text-align:center>📷</p>'" />
       <div class="card-body">
-        <div class="card-caption" title="${escapeHtml(photo.caption_short)}">
-          ${escapeHtml(photo.caption_short)}
-        </div>
+        <div class="card-caption">${escapeHtml(p.caption_short)}</div>
         <div class="card-meta">
-          <span class="card-scene">${escapeHtml(photo.scene)}</span>
-          <span class="card-score">${photo.score}%</span>
+          <span class="card-scene">${escapeHtml(p.scene)}</span>
+          <span class="card-score">${p.score}%</span>
         </div>
-      </div>
-    `;
-
-    card.addEventListener('click', () => openPreview(photo));
+      </div>`;
+    card.addEventListener('click', () => openPhotoPreview(p.id || p.rank));
     resultsGrid.appendChild(card);
   }
 }
 
-function showEmpty(message) {
-  hide(resultsGrid);
-  hide(errorState);
-  hide(loadingEl);
-  emptyState.innerHTML = `
-    <div class="empty-icon">🔍</div>
-    <p>${escapeHtml(message)}</p>
-    <p style="font-size:0.85rem;color:var(--text-secondary);margin-top:4px">
-      建议尝试其他关键词
-    </p>
-  `;
+function showEmpty(m) {
+  hide(resultsGrid); hide(errorState); hide(loadingEl);
+  emptyState.innerHTML = `<div class="empty-icon">🔍</div><p>${escapeHtml(m)}</p>`;
   show(emptyState);
 }
-
-function showError(message) {
-  hide(resultsGrid);
-  hide(emptyState);
-  hide(loadingEl);
-  errorState.innerHTML = `
-    <p>${escapeHtml(message)}</p>
-    <button class="retry-btn" onclick="doSearch(searchInput.value)">重试</button>
-  `;
+function showError(m) {
+  hide(resultsGrid); hide(emptyState); hide(loadingEl);
+  errorState.innerHTML = `<p>${escapeHtml(m)}</p><button class="retry-btn" onclick="doSearch(searchInput.value)">重试</button>`;
   show(errorState);
 }
 
-// ====== Voice Input ======
-let recognition = null;
-
+// ====== Voice ======
 function initVoice() {
-  const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-  if (!SpeechRecognition) {
-    micBtn.title = '语音输入 (当前浏览器不支持)';
-    micBtn.style.opacity = '0.3';
-    micBtn.style.cursor = 'not-allowed';
-    return;
-  }
-
-  recognition = new SpeechRecognition();
-  recognition.lang = 'zh-CN';
-  recognition.continuous = false;
-  recognition.interimResults = true;
-
-  recognition.onresult = (event) => {
-    for (let i = event.resultIndex; i < event.results.length; i++) {
-      if (event.results[i].isFinal) {
-        searchInput.value = event.results[i][0].transcript;
-      } else {
-        searchInput.value = event.results[i][0].transcript;
-      }
-    }
-  };
-
-  recognition.onend = () => {
-    micBtn.classList.remove('listening');
-    if (searchInput.value.trim()) {
-      doSearch(searchInput.value.trim());
-    }
-  };
-
-  recognition.onerror = (event) => {
-    micBtn.classList.remove('listening');
-    if (event.error === 'not-allowed') {
-      micBtn.title = '请允许使用麦克风权限';
-    }
-  };
-
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SR) { micBtn.title='不支持语音'; micBtn.style.opacity='0.3'; return; }
+  const rec = new SR(); rec.lang='zh-CN'; rec.continuous=false; rec.interimResults=true;
+  rec.onresult = e => { for (let i=e.resultIndex; i<e.results.length; i++)
+    searchInput.value = e.results[i][0].transcript; };
+  rec.onend = () => { micBtn.classList.remove('listening');
+    if (searchInput.value.trim()) doSearch(searchInput.value.trim()); };
+  rec.onerror = e => { micBtn.classList.remove('listening');
+    if (e.error==='not-allowed') micBtn.title='请允许麦克风'; };
   micBtn.addEventListener('click', () => {
-    if (micBtn.classList.contains('listening')) {
-      recognition.stop();
-      micBtn.classList.remove('listening');
-      return;
+    if (micBtn.classList.contains('listening')) { rec.stop(); micBtn.classList.remove('listening'); return; }
+    try { rec.start(); micBtn.classList.add('listening'); } catch(_){} });
+}
+
+// ====== Gallery Pagination ======
+let currentPage = 1, totalPages = 1;
+const PS = 20;
+
+async function loadGallery(page) {
+  show(galleryLoading); hide(galleryEmpty); hide(galleryError);
+  galleryGrid.innerHTML = '';
+  try {
+    const r = await fetch(`/api/photos?page=${page}&page_size=${PS}`);
+    const d = await r.json();
+    hide(galleryLoading); totalPages = Math.max(1, d.total_pages);
+    if (d.total===0) { show(galleryEmpty); hide(galleryPagination); return; }
+    for (const p of d.photos) {
+      const card = document.createElement('div'); card.className = 'photo-card';
+      card.innerHTML = `<img src="${escapeHtml(p.photo_url)}" alt="${escapeHtml(p.caption_short)}" loading="lazy"
+        onerror="this.innerHTML='<p style=padding:40px;text-align:center>📷</p>'" />
+        <div class="card-body"><div class="card-caption">${escapeHtml(p.caption_short)}</div>
+        <div class="card-meta"><span class="card-scene">${escapeHtml(p.scene)}</span></div></div>`;
+      card.addEventListener('click', () => openPhotoPreview(p.id));
+      galleryGrid.appendChild(card);
     }
-    try {
-      recognition.start();
-      micBtn.classList.add('listening');
-    } catch (e) {
-      console.error('Voice start failed:', e);
-    }
-  });
-}
-
-// ====== Photo Preview Modal ======
-function openPreview(photo) {
-  modalImage.src = photo.photo_url;
-  modalImage.alt = photo.caption_short || '';
-  modalCaption.textContent = photo.caption_short || '';
-  modalScene.textContent = photo.scene || '';
-  modalScore.textContent = `匹配度: ${photo.score}%`;
-
-  if (photo.caption_long) {
-    modalCaptionLong.textContent = photo.caption_long;
-    show(modalCaptionLong);
-  } else {
-    hide(modalCaptionLong);
+    renderPagination(); show(galleryPagination);
+  } catch(_) {
+    hide(galleryLoading); galleryError.innerHTML='<p>加载失败</p><button class="retry-btn" onclick="location.reload()">重试</button>';
+    show(galleryError); hide(galleryPagination);
   }
-
-  if (photo.tags && photo.tags.length > 0) {
-    modalTags.innerHTML = photo.tags.map(t => `<span>${escapeHtml(t)}</span>`).join('');
-    show(modalTags);
-  } else {
-    hide(modalTags);
-  }
-
-  show(modal);
-  document.body.style.overflow = 'hidden';
 }
 
-function closePreview() {
-  hide(modal);
-  document.body.style.overflow = '';
+function renderPagination() {
+  pageNumbers.innerHTML = '';
+  const add = n => { const b=document.createElement('div'); b.className='page-num'+(n===currentPage?' active':''); b.textContent=n;
+    b.addEventListener('click',()=>goToPage(n)); pageNumbers.appendChild(b); };
+  const dots = () => { const d=document.createElement('div'); d.className='page-num dots'; d.textContent='...'; pageNumbers.appendChild(d); };
+  let s=Math.max(1,currentPage-3), e=Math.min(totalPages,s+6);
+  if(e-s<6) s=Math.max(1,e-6);
+  if(s>1) { add(1); if(s>2) dots(); }
+  for(let i=s;i<=e;i++) add(i);
+  if(e<totalPages) { if(e<totalPages-1) dots(); add(totalPages); }
+  pagePrev.disabled=currentPage<=1; pageNext.disabled=currentPage>=totalPages;
+}
+function goToPage(n) { if(n<1||n>totalPages||n===currentPage) return; currentPage=n; loadGallery(n); window.scrollTo({top:0,behavior:'smooth'}); }
+pagePrev.addEventListener('click',()=>goToPage(currentPage-1));
+pageNext.addEventListener('click',()=>goToPage(currentPage+1));
+
+// ====== Photo Preview with Metadata ======
+let currentPhotoId = null, currentTags = [];
+
+async function openPhotoPreview(id) {
+  try {
+    const r = await fetch(`/api/photos/${id}`);
+    if (!r.ok) return;
+    const p = await r.json();
+    currentPhotoId = p.id;
+    modalImage.src = p.photo_url; modalImage.alt = p.caption_short||'';
+    metaCaption.textContent = p.caption_short||'';
+    metaCaptionLong.textContent = p.caption_long||'';
+    metaScene.textContent = p.scene||'';
+    currentTags = p.tags||[]; renderTags();
+    metaSubjects.textContent = (p.main_subjects||[]).join(', ')||'—';
+    metaActivities.textContent = (p.activities||[]).join(', ')||'—';
+    metaStyles.textContent = (p.style_labels||[]).join(', ')||'—';
+    metaQuality.textContent = (p.quality_flags||[]).join(', ')||'—';
+    metaPeople.textContent = p.people_count!=null ? p.people_count+' 人' : '—';
+    metaTaken.textContent = p.taken_at||'—';
+    metaGps.textContent = (p.gps_lat&&p.gps_lng) ? `${p.gps_lat}, ${p.gps_lng}` : '—';
+    metaSaveStatus.textContent = '';
+    show(modal); document.body.style.overflow='hidden';
+  } catch(_) {}
 }
 
-// Modal close handlers
+function renderTags() {
+  metaTags.innerHTML = currentTags.map((t,i)=>`<span class="meta-tag-item">${escapeHtml(t)}<span class="tag-remove" data-i="${i}">×</span></span>`).join('');
+  metaTags.querySelectorAll('.tag-remove').forEach(el => el.addEventListener('click',()=>{ currentTags.splice(+el.dataset.i,1); renderTags(); }));
+}
+metaTagInput.addEventListener('keydown', e => {
+  if (e.key==='Enter' && metaTagInput.value.trim()) { currentTags.push(metaTagInput.value.trim()); metaTagInput.value=''; renderTags(); }
+});
+
+metaSaveBtn.addEventListener('click', async () => {
+  metaSaveBtn.disabled=true; metaSaveStatus.textContent='保存中...'; metaSaveStatus.className='meta-save-status';
+  try {
+    const r = await fetch(`/api/photos/${currentPhotoId}`, {
+      method:'PUT', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({caption_short:metaCaption.textContent, scene:metaScene.textContent, tags:currentTags}),
+    });
+    if (!r.ok) throw Error();
+    metaSaveStatus.textContent='✅ 保存成功'; metaSaveStatus.className='meta-save-status success';
+  } catch(_) { metaSaveStatus.textContent='❌ 保存失败'; metaSaveStatus.className='meta-save-status error'; }
+  finally { metaSaveBtn.disabled=false; }
+});
+
+function closePreview() { hide(modal); document.body.style.overflow=''; }
 modalClose.addEventListener('click', closePreview);
-modal.addEventListener('click', (e) => {
-  if (e.target === modal || e.target.classList.contains('modal-backdrop')) {
-    closePreview();
-  }
-});
-document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape') closePreview();
-});
+modal.addEventListener('click', e => { if (e.target===modal||e.target.classList.contains('modal-backdrop')) closePreview(); });
+document.addEventListener('keydown', e => { if (e.key==='Escape') closePreview(); });
 
-// ====== Event Listeners ======
+// ====== Events ======
 searchBtn.addEventListener('click', () => doSearch(searchInput.value));
-searchInput.addEventListener('keydown', (e) => {
-  if (e.key === 'Enter') doSearch(searchInput.value);
-});
+searchInput.addEventListener('keydown', e => { if (e.key==='Enter') doSearch(searchInput.value); });
+examples.forEach(el => el.addEventListener('click', () => { searchInput.value=el.dataset.query; doSearch(el.dataset.query); }));
 
-examples.forEach(el => {
-  el.addEventListener('click', () => {
-    const query = el.dataset.query;
-    searchInput.value = query;
-    doSearch(query);
-  });
-});
+// ====== View Toggle ======
+function showGallery() { show(galleryEl); hide(resultsEl); }
+function showSearchView() { hide(galleryEl); show(resultsEl); }
+const _origSearch = doSearch;
+doSearch = function(q) { showSearchView(); _origSearch(q); };
+searchInput.addEventListener('search', function() { if (!this.value) showGallery(); });
 
 // ====== Init ======
 initVoice();
-
-// ====== Gallery ======
-const galleryGrid = document.getElementById('gallery-grid');
-const galleryEmpty = document.getElementById('gallery-empty');
-const galleryLoading = document.getElementById('gallery-loading');
-const galleryError = document.getElementById('gallery-error');
-const loadMoreBtn = document.getElementById('load-more');
-const galleryEl = document.getElementById('gallery');
-const resultsEl = document.getElementById('results');
-
-let galleryPage = 1;
-let galleryTotalPages = 1;
-const GALLERY_PAGE_SIZE = 20;
-
-async function loadGallery() {
-  show(galleryLoading);
-  hide(galleryEmpty);
-  hide(galleryError);
-  loadMoreBtn.disabled = true;
-
-  try {
-    const resp = await fetch(`/api/photos?page=${galleryPage}&page_size=${GALLERY_PAGE_SIZE}`);
-    const data = await resp.json();
-
-    hide(galleryLoading);
-    galleryTotalPages = data.total_pages;
-
-    if (galleryPage === 1 && data.total === 0) {
-      show(galleryEmpty);
-      return;
-    }
-
-    for (const photo of data.photos) {
-      const card = document.createElement('div');
-      card.className = 'photo-card';
-      card.innerHTML = `
-        <img src="${escapeHtml(photo.photo_url)}"
-             alt="${escapeHtml(photo.caption_short)}"
-             loading="lazy"
-             onerror="this.parentElement.innerHTML='<div class=\\'card-body\\'><p style=\\'padding:40px;text-align:center;color:#999\\'>📷</p></div>'"
-        />
-        <div class="card-body">
-          <div class="card-caption">${escapeHtml(photo.caption_short)}</div>
-          <div class="card-meta">
-            <span class="card-scene">${escapeHtml(photo.scene)}</span>
-          </div>
-        </div>
-      `;
-      card.addEventListener('click', () => {
-        // Open modal with just the photo
-        modalImage.src = photo.photo_url;
-        modalCaption.textContent = photo.caption_short || '';
-        modalScene.textContent = photo.scene || '';
-        modalScore.textContent = '';
-        hide(modalTags);
-        hide(modalCaptionLong);
-        show(modal);
-        document.body.style.overflow = 'hidden';
-      });
-      galleryGrid.appendChild(card);
-    }
-
-    // Show/hide load more button
-    if (galleryPage < galleryTotalPages) {
-      show(loadMoreBtn);
-      loadMoreBtn.disabled = false;
-    } else {
-      hide(loadMoreBtn);
-    }
-
-    galleryPage++;
-
-  } catch (err) {
-    hide(galleryLoading);
-    galleryError.innerHTML = `<p>加载失败</p><button class="retry-btn" onclick="location.reload()">重试</button>`;
-    show(galleryError);
-    console.error('Gallery error:', err);
-  }
-}
-
-loadMoreBtn.addEventListener('click', loadGallery);
-
-// Override doSearch to show search results and hide gallery
-const _origDoSearch = doSearch;
-doSearch = function(q) {
-  hide(galleryEl);
-  show(resultsEl);
-  _origDoSearch(q);
-};
-
-// Show gallery when search input is cleared (press Escape or clear button)
-searchInput.addEventListener('search', function() {
-  if (!this.value) {
-    showGallery();
-  }
-});
-
-// Load gallery on page load
-loadGallery();
-
-// Auto-focus search box
+loadGallery(1);
 searchInput.focus();
-
-// Keep showGallery/showSearch accessible
-function showGallery() {
-  show(galleryEl);
-  hide(resultsEl);
-}
-
-function showSearch() {
-  hide(galleryEl);
-  show(resultsEl);
-}

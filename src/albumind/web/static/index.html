@@ -54,7 +54,11 @@
         <span>加载中...</span>
       </div>
       <div id="gallery-error" class="hidden"></div>
-      <button id="load-more" class="load-more-btn hidden">加载更多</button>
+      <div id="gallery-pagination" class="gallery-pagination hidden">
+        <button id="page-prev" class="page-btn">‹ 上一页</button>
+        <div id="page-numbers" class="page-numbers"></div>
+        <button id="page-next" class="page-btn">下一页 ›</button>
+      </div>
     </div>
 
     <!-- Search results (shown when search active) -->
@@ -83,11 +87,66 @@
           <img id="modal-image" src="" alt="照片预览" />
         </div>
         <div class="modal-meta">
-          <h3 id="modal-caption"></h3>
-          <div id="modal-scene" class="meta-tag"></div>
-          <div id="modal-tags" class="meta-tags"></div>
-          <div id="modal-score" class="meta-score"></div>
-          <div id="modal-caption-long" class="meta-description"></div>
+          <h3>📋 照片信息</h3>
+
+          <div class="meta-field">
+            <div class="meta-field-label">一句话描述</div>
+            <div id="meta-caption" class="meta-field-value editable" contenteditable="true"></div>
+          </div>
+
+          <div class="meta-field">
+            <div class="meta-field-label">详细描述</div>
+            <div id="meta-caption-long" class="meta-field-value"></div>
+          </div>
+
+          <div class="meta-field">
+            <div class="meta-field-label">场景</div>
+            <div id="meta-scene" class="meta-field-value editable" contenteditable="true"></div>
+          </div>
+
+          <div class="meta-field">
+            <div class="meta-field-label">标签</div>
+            <div id="meta-tags" class="meta-tags-edit"></div>
+            <input id="meta-tag-input" class="meta-tag-input" placeholder="+ 添加标签" />
+          </div>
+
+          <div class="meta-field">
+            <div class="meta-field-label">主体</div>
+            <div id="meta-subjects" class="meta-field-value"></div>
+          </div>
+
+          <div class="meta-field">
+            <div class="meta-field-label">活动</div>
+            <div id="meta-activities" class="meta-field-value"></div>
+          </div>
+
+          <div class="meta-field">
+            <div class="meta-field-label">风格</div>
+            <div id="meta-styles" class="meta-field-value"></div>
+          </div>
+
+          <div class="meta-field">
+            <div class="meta-field-label">质量标记</div>
+            <div id="meta-quality" class="meta-field-value"></div>
+          </div>
+
+          <div class="meta-field">
+            <div class="meta-field-label">人数</div>
+            <div id="meta-people" class="meta-field-value"></div>
+          </div>
+
+          <div class="meta-field">
+            <div class="meta-field-label">拍摄时间</div>
+            <div id="meta-taken" class="meta-field-value"></div>
+          </div>
+
+          <div class="meta-field">
+            <div class="meta-field-label">GPS</div>
+            <div id="meta-gps" class="meta-field-value"></div>
+          </div>
+
+          <button id="meta-save-btn" class="meta-save-btn">💾 保存修改</button>
+          <div id="meta-save-status" class="meta-save-status"></div>
         </div>
       </div>
     </div>

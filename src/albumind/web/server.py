@@ -16,6 +16,7 @@ from fastapi.staticfiles import StaticFiles
 from albumind.config import load_config
 from albumind.search import SearchEngine
 from albumind.storage import Storage
+from pydantic import BaseModel
 
 logger = logging.getLogger(__name__)
 
@@ -190,6 +191,103 @@ async def search(
     }
 
     return response
+
+
+class PhotoUpdateRequest(BaseModel):
+    caption_short: Optional[str] = None
+    scene: Optional[str] = None
+    tags: Optional[list[str]] = None
+
+
+@app.get("/api/photos/{photo_id}")
+async def get_photo(photo_id: int) -> dict:
+    """Get full details for a single photo."""
+    config = load_config()
+    db_path = config.indexing.db_path
+
+    if not Path(db_path).exists():
+        raise HTTPException(status_code=404, detail="Database not found")
+
+    storage = Storage(db_path)
+    storage.initialize()
+
+    row = storage.conn.execute(
+        "SELECT * FROM photos WHERE id = ?", (photo_id,)
+    ).fetchone()
+    storage.close()
+
+    if not row:
+        raise HTTPException(status_code=404, detail="Photo not found")
+
+    import json
+    def parse_json(val):
+        if isinstance(val, str):
+            try: return json.loads(val)
+            except: return val
+        return val
+
+    file_path = row.get("file_path") or ""
+    return {
+        "id": row["id"],
+        "file_name": Path(file_path).name,
+        "photo_url": f"/api/photos/{file_path}",
+        "caption_short": row.get("caption_short") or "",
+        "caption_long": row.get("caption_long") or "",
+        "scene": row.get("scene") or "",
+        "tags": parse_json(row.get("tags")) or [],
+        "main_subjects": parse_json(row.get("main_subjects")) or [],
+        "activities": parse_json(row.get("activities")) or [],
+        "style_labels": parse_json(row.get("style_labels")) or [],
+        "quality_flags": parse_json(row.get("quality_flags")) or [],
+        "people_count": row.get("people_count") or 0,
+        "taken_at": row.get("taken_at") or "",
+        "gps_lat": row.get("gps_lat"),
+        "gps_lng": row.get("gps_lng"),
+    }
+
+
+@app.put("/api/photos/{photo_id}")
+async def update_photo(photo_id: int, data: PhotoUpdateRequest) -> dict:
+    """Update a photo's editable fields."""
+    config = load_config()
+    db_path = config.indexing.db_path
+
+    storage = Storage(db_path)
+    storage.initialize()
+
+    existing = storage.conn.execute(
+        "SELECT id FROM photos WHERE id = ?", (photo_id,)
+    ).fetchone()
+    if not existing:
+        storage.close()
+        raise HTTPException(status_code=404, detail="Photo not found")
+
+    updates = []
+    params = []
+    if data.caption_short is not None:
+        updates.append("caption_short = ?")
+        params.append(data.caption_short)
+    if data.scene is not None:
+        updates.append("scene = ?")
+        params.append(data.scene)
+    if data.tags is not None:
+        import json
+        updates.append("tags = ?")
+        params.append(json.dumps(data.tags, ensure_ascii=False))
+
+    if not updates:
+        storage.close()
+        return {"status": "ok", "updated": []}
+
+    params.append(photo_id)
+    storage.conn.execute(
+        f"UPDATE photos SET {', '.join(updates)} WHERE id = ?",
+        params,
+    )
+    storage.conn.commit()
+    storage.close()
+
+    return {"status": "ok", "updated": [u.split(" = ")[0] for u in updates]}
 
 
 @app.get("/api/photos/{path:path}")
