@@ -1,11 +1,12 @@
 <!-- SPECKIT START -->
 For additional context about technologies to be used, project structure,
 shell commands, and other important information, read the current plan
-at specs/003-web-ui/plan.md. This is Phase 3 (Web UI) of the Albumind
-project — a FastAPI web interface for the search engine built in Phase 2.
+at specs/004-semantic-search-enhance/plan.md. This is the semantic search
+enhancement for Albumind — photo gallery + CLIP vector search for complex
+queries like "胖的照片" and "戴着花".
 Key files:
-- specs/003-web-ui/spec.md (feature specification)
-- specs/003-web-ui/plan.md (implementation plan)
-- src/albumind/web/ (web application code)
-- src/albumind/search.py (existing SearchEngine from Phase 2)
+- specs/004-semantic-search-enhance/spec.md (feature specification)
+- specs/004-semantic-search-enhance/plan.md (implementation plan)
+- src/albumind/ (Python codebase)
+- src/albumind/web/ (Web UI from Phase 3)
 <!-- SPECKIT END -->

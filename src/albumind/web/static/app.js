@@ -251,5 +251,115 @@ examples.forEach(el => {
 // ====== Init ======
 initVoice();
 
+// ====== Gallery ======
+const galleryGrid = document.getElementById('gallery-grid');
+const galleryEmpty = document.getElementById('gallery-empty');
+const galleryLoading = document.getElementById('gallery-loading');
+const galleryError = document.getElementById('gallery-error');
+const loadMoreBtn = document.getElementById('load-more');
+const galleryEl = document.getElementById('gallery');
+const resultsEl = document.getElementById('results');
+
+let galleryPage = 1;
+let galleryTotalPages = 1;
+const GALLERY_PAGE_SIZE = 20;
+
+async function loadGallery() {
+  show(galleryLoading);
+  hide(galleryEmpty);
+  hide(galleryError);
+  loadMoreBtn.disabled = true;
+
+  try {
+    const resp = await fetch(`/api/photos?page=${galleryPage}&page_size=${GALLERY_PAGE_SIZE}`);
+    const data = await resp.json();
+
+    hide(galleryLoading);
+    galleryTotalPages = data.total_pages;
+
+    if (galleryPage === 1 && data.total === 0) {
+      show(galleryEmpty);
+      return;
+    }
+
+    for (const photo of data.photos) {
+      const card = document.createElement('div');
+      card.className = 'photo-card';
+      card.innerHTML = `
+        <img src="${escapeHtml(photo.photo_url)}"
+             alt="${escapeHtml(photo.caption_short)}"
+             loading="lazy"
+             onerror="this.parentElement.innerHTML='<div class=\\'card-body\\'><p style=\\'padding:40px;text-align:center;color:#999\\'>📷</p></div>'"
+        />
+        <div class="card-body">
+          <div class="card-caption">${escapeHtml(photo.caption_short)}</div>
+          <div class="card-meta">
+            <span class="card-scene">${escapeHtml(photo.scene)}</span>
+          </div>
+        </div>
+      `;
+      card.addEventListener('click', () => {
+        // Open modal with just the photo
+        modalImage.src = photo.photo_url;
+        modalCaption.textContent = photo.caption_short || '';
+        modalScene.textContent = photo.scene || '';
+        modalScore.textContent = '';
+        hide(modalTags);
+        hide(modalCaptionLong);
+        show(modal);
+        document.body.style.overflow = 'hidden';
+      });
+      galleryGrid.appendChild(card);
+    }
+
+    // Show/hide load more button
+    if (galleryPage < galleryTotalPages) {
+      show(loadMoreBtn);
+      loadMoreBtn.disabled = false;
+    } else {
+      hide(loadMoreBtn);
+    }
+
+    galleryPage++;
+
+  } catch (err) {
+    hide(galleryLoading);
+    galleryError.innerHTML = `<p>加载失败</p><button class="retry-btn" onclick="location.reload()">重试</button>`;
+    show(galleryError);
+    console.error('Gallery error:', err);
+  }
+}
+
+loadMoreBtn.addEventListener('click', loadGallery);
+
+// Override doSearch to show search results and hide gallery
+const _origDoSearch = doSearch;
+doSearch = function(q) {
+  hide(galleryEl);
+  show(resultsEl);
+  _origDoSearch(q);
+};
+
+// Show gallery when search input is cleared (press Escape or clear button)
+searchInput.addEventListener('search', function() {
+  if (!this.value) {
+    showGallery();
+  }
+});
+
+// Load gallery on page load
+loadGallery();
+
 // Auto-focus search box
 searchInput.focus();
+
+// Keep showGallery/showSearch accessible
+function showGallery() {
+  show(galleryEl);
+  hide(resultsEl);
+}
+
+function showSearch() {
+  hide(galleryEl);
+  show(resultsEl);
+}

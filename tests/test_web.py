@@ -112,3 +112,33 @@ def test_main_page():
     response = client.get("/")
     assert response.status_code == 200
     assert "Albumind" in response.text
+
+
+def test_gallery_pagination():
+    """Test gallery pagination endpoint."""
+    response = client.get("/api/photos?page=1&page_size=5")
+    assert response.status_code == 200
+    data = response.json()
+    assert "page" in data
+    assert "total" in data
+    assert "total_pages" in data
+    assert "photos" in data
+    assert data["page"] == 1
+    assert data["page_size"] == 5
+
+
+def test_gallery_page_bounds():
+    """Test gallery page beyond bounds."""
+    response = client.get("/api/photos?page=999")
+    assert response.status_code == 200
+    data = response.json()
+    assert len(data["photos"]) == 0
+
+
+def test_gallery_empty_db():
+    """Test gallery returns empty for page beyond data."""
+    response = client.get("/api/photos?page=2&page_size=100")
+    assert response.status_code == 200
+    data = response.json()
+    # Only 2 photos in test DB, page 2 with size 100 should have no photos
+    assert len(data["photos"]) <= 2

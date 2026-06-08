@@ -60,6 +60,73 @@ async def health() -> dict:
     return {"status": "ok", "service": "albumind"}
 
 
+@app.get("/api/photos")
+async def list_photos(
+    page: int = Query(1, ge=1, description="Page number"),
+    page_size: int = Query(
+        20, ge=1, le=100, description="Photos per page"
+    ),
+) -> dict:
+    """Get paginated list of all indexed photos.
+
+    Returns photos ordered by most recent first.
+    """
+    config = load_config()
+    db_path = config.indexing.db_path
+
+    if not Path(db_path).exists():
+        return {
+            "page": page,
+            "page_size": page_size,
+            "total": 0,
+            "total_pages": 0,
+            "photos": [],
+        }
+
+    storage = Storage(db_path)
+    storage.initialize()
+
+    # Get total count
+    total = storage.conn.execute(
+        "SELECT COUNT(*) as c FROM photos"
+    ).fetchone()["c"]
+
+    total_pages = max(1, (total + page_size - 1) // page_size)
+    offset = (page - 1) * page_size
+
+    rows = storage.conn.execute(
+        """
+        SELECT id, file_path, caption_short, scene
+        FROM photos
+        ORDER BY id DESC
+        LIMIT ? OFFSET ?
+        """,
+        (page_size, offset),
+    ).fetchall()
+
+    storage.close()
+
+    photos = []
+    for row in rows:
+        file_path = row["file_path"] or ""
+        file_name = Path(file_path).name if file_path else ""
+        photos.append({
+            "id": row["id"],
+            "file_name": file_name,
+            "photo_url": f"/api/photos/{file_path}",
+            "caption_short": row["caption_short"] or "",
+            "scene": row["scene"] or "",
+        })
+
+    return {
+        "page": page,
+        "page_size": page_size,
+        "total": total,
+        "total_pages": total_pages,
+        "photos": photos,
+    }
+
+
 @app.get("/api/search")
 async def search(
     q: str = Query(..., description="Search query"),

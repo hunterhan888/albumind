@@ -42,8 +42,24 @@
 
     <div id="status-bar"></div>
 
-    <div id="results">
-      <div id="empty-state">
+    <!-- Gallery (shown when no search active) -->
+    <div id="gallery">
+      <div id="gallery-grid" class="results-grid"></div>
+      <div id="gallery-empty" class="hidden">
+        <div class="empty-icon">📷</div>
+        <p>暂无照片，请先运行 albumind index</p>
+      </div>
+      <div id="gallery-loading" class="hidden">
+        <div class="spinner"></div>
+        <span>加载中...</span>
+      </div>
+      <div id="gallery-error" class="hidden"></div>
+      <button id="load-more" class="load-more-btn hidden">加载更多</button>
+    </div>
+
+    <!-- Search results (shown when search active) -->
+    <div id="results" class="hidden">
+      <div id="empty-state" class="hidden">
         <div class="empty-icon">🔍</div>
         <p>输入自然语言描述，搜索你的照片</p>
       </div>
@@ -52,8 +68,9 @@
         <span>搜索中...</span>
       </div>
       <div id="error-state" class="hidden"></div>
-      <div id="results-grid"></div>
+      <div id="results-grid" class="results-grid"></div>
     </div>
+
   </main>
 
   <!-- Photo Preview Modal -->
