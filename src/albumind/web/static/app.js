@@ -159,8 +159,16 @@ pageNext.addEventListener('click',()=>goToPage(currentPage+1));
 
 // ====== Photo Preview with Metadata & Prev/Next ======
 let currentPhotoId = null, currentTags = [], currentIdx = 0;
+let zoomLevel = 1;
+const ZOOM_STEP = 0.25;
+const ZOOM_MIN = 0.25;
+const ZOOM_MAX = 5;
 const navPrev = document.getElementById('modal-prev');
 const navNext = document.getElementById('modal-next');
+const zoomIn = document.getElementById('zoom-in');
+const zoomOut = document.getElementById('zoom-out');
+const zoomReset = document.getElementById('zoom-reset');
+const zoomLevelDisplay = document.getElementById('zoom-level');
 
 function openPhotoPreviewByIdx(idx) {
   if (idx < 0 || idx >= photoIds.length) return;
@@ -190,9 +198,26 @@ async function openPhotoPreview(id) {
     // Show/hide nav arrows
     navPrev.style.display = currentIdx > 0 ? 'flex' : 'none';
     navNext.style.display = currentIdx < photoIds.length - 1 ? 'flex' : 'none';
+    resetZoom();
     show(modal); document.body.style.overflow='hidden';
   } catch(_) {}
 }
+
+function resetZoom() {
+  zoomLevel = 1;
+  modalImage.style.transform = 'scale(1)';
+  zoomLevelDisplay.textContent = '100%';
+}
+
+function setZoom(l) {
+  zoomLevel = Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, l));
+  modalImage.style.transform = `scale(${zoomLevel})`;
+  zoomLevelDisplay.textContent = Math.round(zoomLevel * 100) + '%';
+}
+
+zoomIn.addEventListener('click', (e) => { e.stopPropagation(); setZoom(zoomLevel + ZOOM_STEP); });
+zoomOut.addEventListener('click', (e) => { e.stopPropagation(); setZoom(zoomLevel - ZOOM_STEP); });
+zoomReset.addEventListener('click', (e) => { e.stopPropagation(); resetZoom(); });
 
 navPrev.addEventListener('click', (e) => { e.stopPropagation(); openPhotoPreviewByIdx(currentIdx - 1); });
 navNext.addEventListener('click', (e) => { e.stopPropagation(); openPhotoPreviewByIdx(currentIdx + 1); });
@@ -221,7 +246,16 @@ metaSaveBtn.addEventListener('click', async () => {
 function closePreview() { hide(modal); document.body.style.overflow=''; }
 modalClose.addEventListener('click', closePreview);
 modal.addEventListener('click', e => { if (e.target===modal||e.target.classList.contains('modal-backdrop')) closePreview(); });
-document.addEventListener('keydown', e => { if (e.key==='Escape') closePreview(); });
+document.addEventListener('keydown', e => {
+  const isVisible = !modal.classList.contains('hidden');
+  if (e.key==='Escape') closePreview();
+  if (isVisible && e.key==='ArrowLeft' && currentIdx > 0) {
+    e.preventDefault(); openPhotoPreviewByIdx(currentIdx - 1);
+  }
+  if (isVisible && e.key==='ArrowRight' && currentIdx < photoIds.length - 1) {
+    e.preventDefault(); openPhotoPreviewByIdx(currentIdx + 1);
+  }
+});
 
 // ====== Events ======
 searchBtn.addEventListener('click', () => doSearch(searchInput.value));

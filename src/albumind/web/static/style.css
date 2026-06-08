@@ -443,17 +443,19 @@ main {
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 1.8rem;
+  font-size: 1.5rem;
+  line-height: 1;
   color: white;
-  background: rgba(0,0,0,0.4);
+  background: rgba(0,0,0,0.45);
   border-radius: 50%;
   cursor: pointer;
   z-index: 5;
-  transition: background 0.2s;
+  transition: background 0.2s, transform 0.2s;
   user-select: none;
 }
 
-.modal-nav:hover { background: rgba(0,0,0,0.7); }
+.modal-nav:hover { background: rgba(0,0,0,0.75); }
+.modal-nav:active { transform: translateY(-50%) scale(0.92); }
 .modal-nav.prev { left: 12px; }
 .modal-nav.next { right: 12px; }
 
@@ -464,6 +466,47 @@ main {
   height: auto;
   display: block;
   object-fit: contain;
+  transition: transform 0.2s ease;
+}
+
+/* Zoom controls */
+.modal-zoom-controls {
+  position: absolute;
+  bottom: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  gap: 6px;
+  z-index: 6;
+}
+
+.modal-zoom-btn {
+  width: 36px;
+  height: 36px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0,0,0,0.45);
+  color: white;
+  border: none;
+  border-radius: 50%;
+  font-size: 1rem;
+  cursor: pointer;
+  transition: background 0.2s;
+  user-select: none;
+}
+
+.modal-zoom-btn:hover { background: rgba(0,0,0,0.75); }
+.modal-zoom-btn:active { transform: scale(0.92); }
+.modal-zoom-level {
+  display: flex;
+  align-items: center;
+  padding: 0 10px;
+  color: white;
+  font-size: 0.78rem;
+  font-weight: 500;
+  min-width: 48px;
+  justify-content: center;
 }
 
 .modal-meta {
