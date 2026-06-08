@@ -432,6 +432,12 @@ main {
   min-width: 300px;
   overflow: hidden;
   position: relative;
+  cursor: default;
+}
+
+.modal-image-container.dragging img {
+  pointer-events: none;
+  user-select: none;
 }
 
 .modal-nav {

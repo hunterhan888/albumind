@@ -159,7 +159,8 @@ pageNext.addEventListener('click',()=>goToPage(currentPage+1));
 
 // ====== Photo Preview with Metadata & Prev/Next ======
 let currentPhotoId = null, currentTags = [], currentIdx = 0;
-let zoomLevel = 1;
+let zoomLevel = 1, translateX = 0, translateY = 0;
+let isDragging = false, dragStartX = 0, dragStartY = 0, dragImgX = 0, dragImgY = 0;
 const ZOOM_STEP = 0.25;
 const ZOOM_MIN = 0.25;
 const ZOOM_MAX = 5;
@@ -169,6 +170,7 @@ const zoomIn = document.getElementById('zoom-in');
 const zoomOut = document.getElementById('zoom-out');
 const zoomReset = document.getElementById('zoom-reset');
 const zoomLevelDisplay = document.getElementById('zoom-level');
+const modalImageContainer = document.querySelector('.modal-image-container');
 
 function openPhotoPreviewByIdx(idx) {
   if (idx < 0 || idx >= photoIds.length) return;
@@ -183,6 +185,8 @@ async function openPhotoPreview(id) {
     const p = await r.json();
     currentPhotoId = p.id;
     modalImage.src = p.photo_url; modalImage.alt = p.caption_short||'';
+    // Wait for image to load before resetting zoom (needed for correct layout)
+    modalImage.onload = () => resetZoom();
     metaCaption.textContent = p.caption_short||'';
     metaCaptionLong.textContent = p.caption_long||'';
     metaScene.textContent = p.scene||'';
@@ -203,17 +207,56 @@ async function openPhotoPreview(id) {
   } catch(_) {}
 }
 
+function updateTransform() {
+  modalImage.style.transform = `translate(${translateX}px, ${translateY}px) scale(${zoomLevel})`;
+}
+
 function resetZoom() {
-  zoomLevel = 1;
-  modalImage.style.transform = 'scale(1)';
+  zoomLevel = 1; translateX = 0; translateY = 0;
+  updateTransform();
   zoomLevelDisplay.textContent = '100%';
+  modalImageContainer.style.cursor = 'default';
 }
 
 function setZoom(l) {
   zoomLevel = Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, l));
-  modalImage.style.transform = `scale(${zoomLevel})`;
+  updateTransform();
   zoomLevelDisplay.textContent = Math.round(zoomLevel * 100) + '%';
+  modalImageContainer.style.cursor = zoomLevel > 1 ? 'grab' : 'default';
 }
+
+// ====== Drag pan when zoomed ======
+modalImageContainer.addEventListener('mousedown', (e) => {
+  if (zoomLevel <= 1) return;
+  if (e.target.closest('.modal-nav, .modal-zoom-btn, .modal-close-btn')) return;
+  isDragging = true;
+  dragStartX = e.clientX; dragStartY = e.clientY;
+  dragImgX = translateX; dragImgY = translateY;
+  modalImageContainer.style.cursor = 'grabbing';
+  e.preventDefault();
+});
+
+document.addEventListener('mousemove', (e) => {
+  if (!isDragging) return;
+  const dx = e.clientX - dragStartX;
+  const dy = e.clientY - dragStartY;
+  translateX = dragImgX + dx;
+  translateY = dragImgY + dy;
+  updateTransform();
+  e.preventDefault();
+});
+
+document.addEventListener('mouseup', () => {
+  if (!isDragging) return;
+  isDragging = false;
+  modalImageContainer.style.cursor = zoomLevel > 1 ? 'grab' : 'default';
+});
+
+modalImageContainer.addEventListener('mouseleave', () => {
+  if (!isDragging) return;
+  isDragging = false;
+  modalImageContainer.style.cursor = zoomLevel > 1 ? 'grab' : 'default';
+});
 
 zoomIn.addEventListener('click', (e) => { e.stopPropagation(); setZoom(zoomLevel + ZOOM_STEP); });
 zoomOut.addEventListener('click', (e) => { e.stopPropagation(); setZoom(zoomLevel - ZOOM_STEP); });
