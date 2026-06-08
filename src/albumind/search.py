@@ -4,6 +4,7 @@ Provides two-stage search: Level 1 (FTS5 text matching) → Level 2
 (CLIP vector similarity). Falls back gracefully if CLIP is unavailable.
 """
 
+import json
 import logging
 import re
 import subprocess
@@ -47,6 +48,18 @@ class SearchResult:
     score: float  # 0.0 - 1.0 (display as 0-100%)
     matched_fields: list[str]
     search_type: str  # "text", "vector", "hybrid"
+
+
+@dataclass
+class DeepSeekSearchResult:
+    """A single photo matched by DeepSeek semantic search."""
+
+    photo_id: int
+    file_path: str
+    file_name: str
+    caption_short: str
+    relevance_score: float = 0.0
+    explanation: str = ""
 
 
 @dataclass
@@ -780,6 +793,172 @@ class SearchEngine:
         results.duration_ms = (time.time() - start_time) * 1000
 
         return results
+
+    def deepseek_search(
+        self, query: str, limit: int = 20
+    ) -> list[DeepSeekSearchResult]:
+        """Search photos using DeepSeek V4 Flash semantic ranking.
+
+        Sends all photo metadata to DeepSeek API and returns
+        ranked results with explanations.
+
+        Args:
+            query: Natural language search query.
+            limit: Maximum results to return.
+
+        Returns:
+            List of DeepSeekSearchResult sorted by relevance.
+            Empty list if API key missing or API call fails.
+        """
+        from albumind.config import load_config
+
+        cfg = load_config()
+        api_key = cfg.search.deepseek_api_key
+        model = cfg.search.deepseek_model
+        base_url = cfg.search.deepseek_base_url.rstrip("/")
+
+        if not api_key:
+            logger.warning(
+                "deepseek_search: API key not configured"
+            )
+            return []
+
+        # Load photo metadata
+        rows = self.storage.conn.execute(
+            "SELECT id, file_path, caption_short, "
+            "caption_long, tags, scene, main_subjects, "
+            "activities, people_count FROM photos"
+        ).fetchall()
+
+        if not rows:
+            return []
+
+        # Build photo list for prompt (truncated for token efficiency)
+        photos_json = []
+        for r in rows:
+            photos_json.append({
+                "photo_id": r["id"],
+                "caption_short": (r["caption_short"] or "")[:100],
+                "tags": (
+                    json.loads(r["tags"])
+                    if isinstance(r["tags"], str)
+                    else (r["tags"] or [])
+                )[:8],
+                "scene": r["scene"] or "",
+                "subjects": (
+                    json.loads(r["main_subjects"])
+                    if isinstance(r["main_subjects"], str)
+                    else (r["main_subjects"] or [])
+                )[:5],
+                "people": r["people_count"] or 0,
+            })
+
+        prompt = (
+            "You are a photo search assistant. "
+            f"A user searched for: '{query}'\n\n"
+            "Given the following photos, rank them by relevance "
+            "to the search query. Consider caption, tags, scene, "
+            "subjects, and people count.\n"
+            "Return ONLY a valid JSON array. "
+            "No markdown, no explanation outside the JSON.\n"
+            "Each item must have: photo_id (int), "
+            "relevance_score (float 0.0-1.0), "
+            "explanation (str, one short Chinese sentence).\n"
+            f"Photos: {json.dumps(photos_json, ensure_ascii=False)}"
+        )
+
+        try:
+            import httpx
+
+            with httpx.Client(timeout=30.0) as client:
+                resp = client.post(
+                    f"{base_url}/chat/completions",
+                    headers={
+                        "Authorization": f"Bearer {api_key}",
+                        "Content-Type": "application/json",
+                    },
+                    json={
+                        "model": model,
+                        "messages": [
+                            {
+                                "role": "user",
+                                "content": prompt,
+                            }
+                        ],
+                        "max_tokens": 4096,
+                        "temperature": 0.1,
+                        "response_format": {
+                            "type": "json_object"
+                        },
+                    },
+                )
+
+            if resp.status_code != 200:
+                logger.error(
+                    "DeepSeek API error: %d %s",
+                    resp.status_code, resp.text[:200],
+                )
+                return []
+
+            result = resp.json()
+            content = result["choices"][0]["message"]["content"]
+
+            # Parse JSON (handle markdown code fences if present)
+            content = content.strip()
+            if content.startswith("```"):
+                lines = content.split("\n")
+                if len(lines) > 2:
+                    content = "\n".join(lines[1:-1])
+                content = content.strip()
+
+            ranking = json.loads(content)
+            if isinstance(ranking, dict):
+                # response_format json_object wraps in {}
+                for v in ranking.values():
+                    if isinstance(v, list):
+                        ranking = v
+                        break
+
+            if not isinstance(ranking, list):
+                return []
+
+            # Build file_path lookup
+            path_map = {}
+            for r in rows:
+                path_map[r["id"]] = r["file_path"]
+
+            results_list = []
+            for item in ranking[:limit]:
+                pid = item.get("photo_id", 0)
+                fp = path_map.get(pid, "")
+                fname = Path(fp).name if fp else ""
+                caption = ""
+                for r in rows:
+                    if r["id"] == pid:
+                        caption = r["caption_short"] or ""
+                        break
+                results_list.append(DeepSeekSearchResult(
+                    photo_id=pid,
+                    file_path=fp,
+                    file_name=fname,
+                    caption_short=caption,
+                    relevance_score=min(
+                        1.0, max(0.0,
+                                 item.get("relevance_score", 0))
+                    ),
+                    explanation=item.get("explanation", ""),
+                ))
+
+            results_list.sort(
+                key=lambda x: -x.relevance_score
+            )
+            return results_list
+
+        except Exception as e:
+            logger.error(
+                "DeepSeek search failed: %s", e
+            )
+            return []
 
     def open_photo(self, file_path: str) -> bool:
         """Open a photo with the system image viewer.

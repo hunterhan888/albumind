@@ -161,6 +161,105 @@ main {
   background: rgba(255,255,255,0.4);
 }
 
+/* LLM search toggle */
+.llm-toggle-container {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin: 0 auto 12px;
+  max-width: 640px;
+  font-size: 0.82rem;
+}
+
+.llm-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  user-select: none;
+}
+
+.llm-toggle input {
+  display: none;
+}
+
+.llm-toggle-slider {
+  position: relative;
+  width: 40px;
+  height: 22px;
+  background: var(--border);
+  border-radius: 11px;
+  transition: background 0.2s;
+}
+
+.llm-toggle-slider::after {
+  content: '';
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 18px;
+  height: 18px;
+  background: white;
+  border-radius: 50%;
+  transition: transform 0.2s;
+  box-shadow: 0 1px 3px rgba(0,0,0,0.2);
+}
+
+.llm-toggle input:checked + .llm-toggle-slider {
+  background: var(--accent);
+}
+
+.llm-toggle input:checked + .llm-toggle-slider::after {
+  transform: translateX(18px);
+}
+
+.llm-toggle-label {
+  font-weight: 500;
+  color: var(--text);
+  font-size: 0.85rem;
+}
+
+.llm-toggle-hint {
+  color: var(--text-secondary);
+  font-size: 0.75rem;
+}
+
+.llm-toggle-container.disabled .llm-toggle {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.llm-toggle-container.active .llm-toggle-label {
+  color: var(--accent);
+}
+
+/* LLM result styling */
+.llm-badge {
+  display: inline-block;
+  font-size: 0.7rem;
+  font-weight: 600;
+  color: white;
+  background: #10a37f;
+  padding: 1px 6px;
+  border-radius: 4px;
+  letter-spacing: 0.3px;
+}
+
+.llm-score {
+  font-weight: 600;
+  color: #10a37f;
+  font-size: 0.78rem;
+}
+
+.llm-explanation {
+  font-size: 0.78rem;
+  color: var(--text-secondary);
+  margin-top: 4px;
+  font-style: italic;
+  line-height: 1.4;
+}
+
 /* Example queries */
 #examples {
   display: flex;

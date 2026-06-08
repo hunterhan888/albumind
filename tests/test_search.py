@@ -148,3 +148,88 @@ def test_open_photo_nonexistent(db_path):
     result = engine.open_photo("/nonexistent/path.jpg")
     assert result is False
     engine.close()
+
+
+def test_deepseek_search_empty_db(tmp_path):
+    """Test deepseek_search returns empty list on empty database."""
+    engine = SearchEngine(str(tmp_path / "empty.db"))
+    results = engine.deepseek_search("帅哥")
+    assert results == []
+    engine.close()
+
+
+def test_deepseek_search_api_failure(db_path, monkeypatch):
+    """Test deepseek_search handles API failure gracefully."""
+    import httpx
+    class MockClient:
+        def __init__(self, *a, **kw): pass
+        def __enter__(self): return self
+        def __exit__(self, *a): pass
+        def post(self, *a, **kw):
+            raise httpx.RequestError("mock failure")
+
+    monkeypatch.setattr(httpx, "Client", MockClient)
+    engine = SearchEngine(db_path)
+    results = engine.deepseek_search("帅哥")
+    assert results == []
+    engine.close()
+
+
+def test_deepseek_search_performance(db_path, monkeypatch):
+    """SC3: deepseek_search with 200 mock photos should complete in <10s."""
+    import httpx
+    import json
+
+    # Insert ~200 mock photos
+    from albumind.models import Photo
+    for i in range(200):
+        p = Photo(
+            file_path=f"/test/photo_{i}.jpg",
+            file_hash=f"h{i:04d}",
+            caption_short=f"照片{i}的简短描述",
+            caption_long=f"照片{i}的详细描述",
+            tags=json.dumps(["tag"]),
+            scene="户外",
+            processing_state="done",
+        )
+        engine_prep = SearchEngine(db_path)
+        engine_prep.storage.save_photo(p)
+        engine_prep.close()
+
+    # Mock DeepSeek to return instantly
+    mock_response = {
+        "choices": [{
+            "message": {
+                "content": json.dumps([
+                    {"photo_id": i, "relevance_score": 0.5,
+                     "explanation": "测试"}
+                    for i in range(1, 11)
+                ])
+            }
+        }]
+    }
+
+    response_body = json.dumps(mock_response).encode()
+
+    class FastMockResponse:
+        status_code = 200
+        def json(self): return mock_response
+        @property
+        def text(self): return response_body.decode()
+
+    class FastMockClient:
+        def __init__(self, *a, **kw): pass
+        def __enter__(self): return self
+        def __exit__(self, *a): pass
+        def post(self, *a, **kw): return FastMockResponse()
+
+    monkeypatch.setattr(httpx, "Client", FastMockClient)
+
+    import time
+    engine = SearchEngine(db_path)
+    start = time.time()
+    results = engine.deepseek_search("测试")
+    elapsed = time.time() - start
+    assert len(results) > 0
+    assert elapsed < 10.0, f"Performance test failed: {elapsed:.2f}s > 10s"
+    engine.close()

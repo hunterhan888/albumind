@@ -54,11 +54,16 @@ class QwenProvider:
         self.model = model
         self.base_url = base_url.rstrip("/")
 
-    def annotate(self, image_path: str) -> Annotation:
+    def annotate(
+        self, image_path: str,
+        system_prompt: Optional[str] = None,
+    ) -> Annotation:
         """Annotate a single photo using Qwen-VL.
 
         Args:
             image_path: Absolute path to the image file.
+            system_prompt: Optional custom system prompt.
+                           If None, loads from config or uses default.
 
         Returns:
             Structured Annotation.
@@ -66,13 +71,27 @@ class QwenProvider:
         Raises:
             AnnotationError: If the API call fails or returns invalid JSON.
         """
+        if system_prompt is None:
+            try:
+                from albumind.config import load_config
+                cfg = load_config()
+                system_prompt = (
+                    cfg.indexing.prompt_template
+                    or AnnotationPrompt.SYSTEM_PROMPT
+                )
+            except Exception:
+                system_prompt = AnnotationPrompt.SYSTEM_PROMPT
+
         return retry_with_backoff(
-            lambda: self._call_api(image_path),
+            lambda: self._call_api(image_path, system_prompt),
             max_retries=3,
             base_delay=2.0,
         )
 
-    def _call_api(self, image_path: str) -> Annotation:
+    def _call_api(
+        self, image_path: str,
+        system_prompt: str = "",
+    ) -> Annotation:
         """Make the actual API call to DashScope."""
         try:
             image_data = _encode_image_base64(image_path)
@@ -91,7 +110,7 @@ class QwenProvider:
             messages = [
                 {
                     "role": "system",
-                    "content": AnnotationPrompt.SYSTEM_PROMPT,
+                    "content": system_prompt,
                 },
                 {
                     "role": "user",

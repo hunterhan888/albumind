@@ -142,3 +142,31 @@ def test_gallery_empty_db():
     data = response.json()
     # Only 2 photos in test DB, page 2 with size 100 should have no photos
     assert len(data["photos"]) <= 2
+
+
+def test_search_llm_status_no_key(monkeypatch):
+    """Test search-llm-status returns available=false."""
+    import albumind.web.server
+    original_load = albumind.web.server.load_config
+    def mock_load(*a, **kw):
+        cfg = original_load()
+        cfg.search.deepseek_api_key = ""
+        return cfg
+    monkeypatch.setattr(albumind.web.server, "load_config", mock_load)
+    response = client.get("/api/search-llm-status")
+    assert response.status_code == 200
+    assert response.json()["available"] is False
+
+
+def test_search_llm_missing_key(monkeypatch):
+    """Test /api/search/llm returns 501 without API key."""
+    import albumind.web.server
+    original_load = albumind.web.server.load_config
+    def mock_load(*a, **kw):
+        cfg = original_load()
+        cfg.search.deepseek_api_key = ""
+        return cfg
+    monkeypatch.setattr(albumind.web.server, "load_config", mock_load)
+    response = client.post("/api/search/llm", json={"q": "帅哥"})
+    assert response.status_code == 501
+    assert "DeepSeek API key" in response.json()["detail"]

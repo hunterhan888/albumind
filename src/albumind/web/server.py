@@ -15,6 +15,7 @@ from fastapi.staticfiles import StaticFiles
 
 import json
 import base64
+import time
 
 import httpx
 
@@ -139,6 +140,93 @@ async def search(
             for r in results.results
         ],
     }
+
+
+class SearchLLMRequest(BaseModel):
+    q: str
+    limit: int = 20
+
+
+@app.post("/api/search/llm")
+async def search_llm(req: SearchLLMRequest) -> dict:
+    """Semantic search using DeepSeek V4 Flash."""
+    cfg = load_config()
+    if not cfg.search.deepseek_api_key:
+        raise HTTPException(
+            status_code=501,
+            detail="DeepSeek API key not configured. "
+            "Add [search] section to albumind.toml",
+        )
+
+    if not req.q.strip():
+        raise HTTPException(
+            status_code=400,
+            detail="Query parameter 'q' is required",
+        )
+
+    try:
+        engine = get_engine()
+        start = time.time()
+        ds_results = engine.deepseek_search(
+            query=req.q, limit=req.limit
+        )
+        elapsed = (time.time() - start) * 1000
+
+        if not ds_results:
+            # Fallback to text search
+            text_results = engine.search(
+                query=req.q, limit=req.limit
+            )
+            return {
+                "query": req.q,
+                "total": text_results.total_count,
+                "duration_ms": round(elapsed, 1),
+                "search_type": "text",
+                "llm_fallback": True,
+                "results": [
+                    {
+                        "id": r.photo_id,
+                        "file_name": r.file_name,
+                        "photo_url": f"/api/photos/{r.file_path}",
+                        "caption_short": r.caption_short,
+                        "relevance_score": r.score,
+                        "explanation": "",
+                    }
+                    for r in text_results.results
+                ],
+            }
+
+        return {
+            "query": req.q,
+            "total": len(ds_results),
+            "duration_ms": round(elapsed, 1),
+            "search_type": "llm",
+            "llm_fallback": False,
+            "results": [
+                {
+                    "id": r.photo_id,
+                    "file_name": r.file_name,
+                    "photo_url": f"/api/photos/{r.file_path}",
+                    "caption_short": r.caption_short,
+                    "relevance_score": r.relevance_score,
+                    "explanation": r.explanation,
+                }
+                for r in ds_results
+            ],
+        }
+    except Exception as e:
+        logger.error("DeepSeek search failed: %s", e)
+        raise HTTPException(
+            status_code=502,
+            detail=f"DeepSeek search failed: {e}",
+        )
+
+
+@app.get("/api/search-llm-status")
+async def search_llm_status() -> dict:
+    """Check if DeepSeek API is configured and available."""
+    cfg = load_config()
+    return {"available": bool(cfg.search.deepseek_api_key)}
 
 
 # Voice endpoint — disabled
