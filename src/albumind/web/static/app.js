@@ -3,7 +3,6 @@
 // ====== DOM ======
 const searchInput = document.getElementById('search-input');
 const searchBtn = document.getElementById('search-btn');
-const micBtn = document.getElementById('mic-btn');
 const searchQueryTag = document.getElementById('search-query-tag');
 const searchQueryText = document.getElementById('search-query-text');
 const searchQueryClose = document.getElementById('search-query-close');
@@ -84,8 +83,7 @@ function renderResults(data) {
     const card = document.createElement('div');
     card.className = 'photo-card';
     card.innerHTML = `
-      <img src="${escapeHtml(p.photo_url)}" alt="${escapeHtml(p.caption_short)}" loading="lazy"
-        onerror="this.innerHTML='<p style=padding:40px;text-align:center>📷</p>'" />
+      <img src="${escapeHtml(p.photo_url)}" alt="${escapeHtml(p.caption_short)}" loading="lazy" />
       <div class="card-body">
         <div class="card-caption">${escapeHtml(p.caption_short)}</div>
         <div class="card-meta">
@@ -93,6 +91,14 @@ function renderResults(data) {
           <span class="card-score">${p.score}%</span>
         </div>
       </div>`;
+    const img = card.querySelector('img');
+    img.addEventListener('error', () => {
+      img.style.display = 'none';
+      const fb = document.createElement('div');
+      fb.className = 'card-img-fallback';
+      fb.textContent = '📷';
+      card.insertBefore(fb, card.querySelector('.card-body'));
+    });
     card.addEventListener('click', () => openSearchPreview(_idx));
     resultsGrid.appendChild(card);
   }
@@ -109,12 +115,6 @@ function showError(m) {
   show(errorState);
 }
 
-// ====== Voice (disabled) ======
-function initVoice() {
-  // Voice input temporarily disabled
-  micBtn.style.display = 'none';
-}
-
 // ====== DeepSeek LLM Search Toggle ======
 const llmToggleContainer = document.getElementById('llm-toggle-container');
 const llmToggleInput = document.getElementById('llm-toggle-input');
@@ -125,7 +125,7 @@ async function initLlmSearch() {
     const r = await fetch('/api/search-llm-status');
     const d = await r.json();
     llmSearchAvailable = d.available;
-    if (llmSearchAvailable || true) {
+    if (llmSearchAvailable) {
       show(llmToggleContainer);
       llmToggleContainer.classList.remove('disabled');
     }
@@ -190,8 +190,7 @@ function renderLlmResults(data) {
     const card = document.createElement('div');
     card.className = 'photo-card llm-result';
     card.innerHTML = `
-      <img src="${escapeHtml(p.photo_url)}" alt="${escapeHtml(p.caption_short)}" loading="lazy"
-        onerror="this.innerHTML='<p style=padding:40px;text-align:center>📷</p>'" />
+      <img src="${escapeHtml(p.photo_url)}" alt="${escapeHtml(p.caption_short)}" loading="lazy" />
       <div class="card-body">
         <div class="card-caption">${escapeHtml(p.caption_short)}</div>
         <div class="card-meta">
@@ -200,6 +199,14 @@ function renderLlmResults(data) {
         </div>
         ${p.explanation ? `<div class="llm-explanation">${escapeHtml(p.explanation)}</div>` : ''}
       </div>`;
+    const img = card.querySelector('img');
+    img.addEventListener('error', () => {
+      img.style.display = 'none';
+      const fb = document.createElement('div');
+      fb.className = 'card-img-fallback';
+      fb.textContent = '📷';
+      card.insertBefore(fb, card.querySelector('.card-body'));
+    });
     card.addEventListener('click', () => openSearchPreview(_idx));
     resultsGrid.appendChild(card);
   }
@@ -215,15 +222,21 @@ function renderTextResults(data) {
     const card = document.createElement('div');
     card.className = 'photo-card';
     card.innerHTML = `
-      <img src="${escapeHtml(p.photo_url)}" alt="${escapeHtml(p.caption_short)}" loading="lazy"
-        onerror="this.innerHTML='<p style=padding:40px;text-align:center>📷</p>'" />
+      <img src="${escapeHtml(p.photo_url)}" alt="${escapeHtml(p.caption_short)}" loading="lazy" />
       <div class="card-body">
         <div class="card-caption">${escapeHtml(p.caption_short)}</div>
         <div class="card-meta">
-          <span class="card-scene">${escapeHtml(p.caption_short)}</span>
           <span class="card-score">${Math.round(p.relevance_score * 100)}%</span>
         </div>
       </div>`;
+    const img = card.querySelector('img');
+    img.addEventListener('error', () => {
+      img.style.display = 'none';
+      const fb = document.createElement('div');
+      fb.className = 'card-img-fallback';
+      fb.textContent = '📷';
+      card.insertBefore(fb, card.querySelector('.card-body'));
+    });
     card.addEventListener('click', () => openSearchPreview(_idx));
     resultsGrid.appendChild(card);
   }
@@ -233,6 +246,52 @@ function renderTextResults(data) {
 let currentPage = 1, totalPages = 1;
 let photoIds = [];  // all loaded photo IDs for prev/next navigation
 const PS = 20;
+
+// ====== Reindex Button ======
+const reindexBtn = document.getElementById('reindex-btn');
+
+async function doReindex() {
+  reindexBtn.disabled = true;
+  reindexBtn.textContent = '🔄 扫描中...';
+  setStatus('正在扫描照片文件夹...');
+
+  try {
+    const r = await fetch('/api/reindex', { method: 'POST' });
+    const d = await r.json();
+    if (d.status === 'already_running') {
+      setStatus('扫描进行中 (' + d.done + '/' + d.total + ')');
+    }
+    // Poll indexing status until done
+    const poll = async () => {
+      try {
+        const r2 = await fetch('/api/indexing-status');
+        const s2 = await r2.json();
+        if (s2.in_progress) {
+          reindexBtn.textContent = '🔄 扫描中 (' + s2.done + '/' + s2.total + ')';
+          setStatus('正在扫描照片文件夹 (' + s2.done + '/' + s2.total + ')');
+          setTimeout(poll, 800);
+        } else {
+          reindexBtn.disabled = false;
+          reindexBtn.textContent = '🔄 刷新照片';
+          setStatus('扫描完成');
+          currentPage = 1;
+          loadGallery(1);
+          setTimeout(() => setStatus(''), 2000);
+        }
+      } catch(_) {
+        reindexBtn.disabled = false;
+        reindexBtn.textContent = '🔄 刷新照片';
+      }
+    };
+    setTimeout(poll, 800);
+  } catch(_) {
+    reindexBtn.disabled = false;
+    reindexBtn.textContent = '🔄 刷新照片';
+    setStatus('扫描失败，请检查服务器');
+  }
+}
+
+reindexBtn.addEventListener('click', doReindex);
 
 async function loadGallery(page) {
   show(galleryLoading); hide(galleryEmpty); hide(galleryError);
@@ -246,10 +305,16 @@ async function loadGallery(page) {
     for (const p of d.photos) {
       photoIds.push(p.id);
       const card = document.createElement('div'); card.className = 'photo-card';
-      card.innerHTML = `<img src="${escapeHtml(p.photo_url)}" alt="${escapeHtml(p.caption_short)}" loading="lazy"
-        onerror="this.innerHTML='<p style=padding:40px;text-align:center>📷</p>'" />
-        <div class="card-body"><div class="card-caption">${escapeHtml(p.caption_short)}</div>
-        <div class="card-meta"><span class="card-scene">${escapeHtml(p.scene)}</span></div></div>`;
+      card.innerHTML = `<img src="${escapeHtml(p.photo_url)}" alt="${escapeHtml(p.caption_short)}" loading="lazy" />
+        <div class="card-meta"><span class="card-scene">${escapeHtml(p.scene)}</span></div>`;
+      const img = card.querySelector('img');
+      img.addEventListener('error', () => {
+        img.style.display = 'none';
+        const fb = document.createElement('div');
+        fb.className = 'card-img-fallback';
+        fb.textContent = '📷';
+        card.insertBefore(fb, card.querySelector('.card-meta'));
+      });
       const idx = photoIds.length - 1;
       card.addEventListener('click', () => openPhotoPreviewByIdx(idx));
       galleryGrid.appendChild(card);
@@ -465,7 +530,34 @@ searchInput.addEventListener('input', function() { if (!this.value) showGallery(
 searchInput.addEventListener('search', function() { if (!this.value) showGallery(); });
 
 // ====== Init ======
-initVoice();
+async function initGallery() {
+  // Always try to load photos immediately
+  await loadGallery(1);
+
+  // If no photos, check if indexing is in progress
+  try {
+    const r = await fetch('/api/indexing-status');
+    const s = await r.json();
+    if (s.total === 0) return;
+    if (s.in_progress) {
+      galleryEmpty.innerHTML = '<div class="empty-icon">📷</div><p>索引中... (' + s.done + '/' + s.total + ')</p>';
+      show(galleryEmpty);
+      // Poll until done, then reload
+      const poll = async () => {
+        const r2 = await fetch('/api/indexing-status');
+        const s2 = await r2.json();
+        if (s2.in_progress) {
+          setTimeout(poll, 800);
+        } else {
+          hide(galleryEmpty);
+          loadGallery(1);
+        }
+      };
+      setTimeout(poll, 800);
+    }
+  } catch (_) {}
+}
+
 initLlmSearch();
-loadGallery(1);
+initGallery();
 searchInput.focus();

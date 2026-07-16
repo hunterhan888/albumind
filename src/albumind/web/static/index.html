@@ -22,7 +22,6 @@
           placeholder="描述你想找的照片..."
           autofocus
         />
-        <button id="mic-btn" title="语音输入" aria-label="语音输入">🎤</button>
         <button id="search-btn">搜索</button>
       </div>
       <div id="examples">
@@ -58,10 +57,13 @@
 
     <!-- Gallery (shown when no search active) -->
     <div id="gallery">
+      <div id="gallery-toolbar">
+        <button id="reindex-btn" class="reindex-btn" title="扫描照片文件夹，加载新增照片">🔄 刷新照片</button>
+      </div>
       <div id="gallery-grid" class="results-grid"></div>
       <div id="gallery-empty" class="hidden">
         <div class="empty-icon">📷</div>
-        <p>暂无照片，请先运行 albumind index</p>
+        <p>暂无照片</p>
       </div>
       <div id="gallery-loading" class="hidden">
         <div class="spinner"></div>

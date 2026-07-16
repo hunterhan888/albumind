@@ -1,28 +1,18 @@
+# Dot files (all .hidden files and directories)
+.*
+!.gitignore
+
 # Python
 __pycache__/
 *.py[cod]
 *.egg-info/
 dist/
 build/
-.venv/
 venv/
+.venv/
 *.egg
 *.whl
 *.so
-
-# IDE
-.vscode/
-.idea/
-*.swp
-*.swo
-
-# OS
-.DS_Store
-Thumbs.db
-
-# Environment
-.env
-.env.*
 
 # Project config (contains API keys)
 albumind.toml
@@ -35,3 +25,9 @@ albumind.toml
 
 # Logs
 *.log
+
+# Spec docs
+specs/
+
+# Windows NTFS alternate data streams
+*:Zone.Identifier

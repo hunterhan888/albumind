@@ -1,169 +1,92 @@
 # Albumind — 让相册听懂人话
 
-自然语言照片搜索工具。扫描照片目录，提取 EXIF 元数据，通过多模态 LLM 生成结构化标注（场景、标签、主体、活动等），生成 CLIP 嵌入向量，并存储在 SQLite 中。
+自然语言照片搜索工具，Web 界面开箱即用。支持全文搜索、CLIP 向量搜索和 LLM 语义搜索。
+
+照片索引时自动调用视觉大模型生成中文描述、场景、标签等结构化元数据。
+
+图片视觉模型使用 qwen3-vl-8b-instruct。
+
+语义搜索使用 DeepSeek LLM API。
+
+本项目为 Vibe Coding 项目。
+
+## 界面预览
+
+| 首页照片流 | 照片详情与元数据 | 自然语言搜索 |
+|:--:|:--:|:--:|
+| ![首页照片流](docs/screenshots/screenshot-01.png) | ![照片详情与元数据](docs/screenshots/screenshot-02.png) | ![自然语言搜索](docs/screenshots/screenshot-03.png) |
 
 ## 快速开始
 
-```bash
-# 创建并激活虚拟环境
-uv venv
-source .venv/bin/activate
-
-# 安装依赖（可选 HEIC 支持）
-uv pip install -e ".[dev]"
-uv pip install -e ".[heic]"  # HEIC/HEIF 支持（可选）
-
-# 设置 API Key（默认使用 Qwen/OpenRouter）
-export OPENROUTER_API_KEY="sk-..."
-
-# 或者使用其他 Provider
-# export MOONSHOT_API_KEY="sk-..."  # Kimi
-# export MINIMAX_API_KEY="sk-..."   # MiniMax
-
-# 扫描照片（试运行 — 不调用 LLM，不写入数据库）
-albumind index --dry-run test_photos/
-
-# 完整索引
-albumind index --db albumind.db test_photos/
-
-# 查看索引状态
-albumind status --db albumind.db test_photos/
-```
-
-## CLI 命令
-
-### `albumind index`
-
-```text
-Usage: albumind index [OPTIONS] SOURCE_DIR
-
-Options:
-  --db PATH              SQLite 数据库路径（默认: ./albumind.db）
-  --provider TEXT        LLM provider（qwen, kimi, minimax, local; 默认: qwen）
-  --model TEXT           模型名称（provider 默认值）
-  --batch-size INT       并发数（默认: 1, 最大: 5）
-  --force                强制重新索引所有照片
-  --dry-run              试运行，不调用 LLM，不写入数据库
-  -v, --verbose          详细日志
-```
-
-### `albumind status`
-
-```text
-Usage: albumind status [OPTIONS] SOURCE_DIR
-
-Options:
-  --db PATH  数据库路径（默认: ./albumind.db）
-
-Output:
-  Total photos:        150
-  Indexed:             120
-  Pending:             20
-  Failed:              8
-  Stale:               2
-  Last indexed:        2026-06-05 14:30:22
-```
-
-## 支持的 Provider
-
-| Provider | 模型 | API Key | 类型 |
-|----------|------|---------|------|
-| **Qwen** (默认) ⭐ | `qwen/qwen3-vl-8b-instruct` | `OPENROUTER_API_KEY` | 云端 (OpenRouter) |
-| Kimi | `kimi-k2.6` | `MOONSHOT_API_KEY` | 云端 (Moonshot) |
-| MiniMax | `MiniMax-VL-01` | `MINIMAX_API_KEY` | 云端 |
-| Local | `qwen2-vl:7b` | 无需 | 本地 (Ollama) |
-
-## 配置
-
-通过 `~/.config/albumind/config.toml` 或 `./albumind.toml` 配置：
-
-```toml
-[llm]
-default_provider = "qwen"
-
-[llm.providers.qwen]
-api_key = "${OPENROUTER_API_KEY}"
-model = "qwen/qwen3-vl-8b-instruct"
-base_url = "https://openrouter.ai/api/v1"
-
-[indexing]
-batch_size = 1
-db_path = "./albumind.db"
-```
-
-## 项目结构
-
-```
-src/albumind/
-├── __init__.py
-├── main.py              # CLI 入口（click）
-├── scanner.py           # 目录扫描 + 文件完整性校验
-├── exif.py              # EXIF 元数据提取
-├── annotator/           # LLM 标注抽象层
-│   ├── __init__.py      #   Annotator Protocol + Annotation 模型
-│   └── providers/       #   LLM Provider 实现
-│       ├── qwen.py      #     默认: Qwen (DashScope)
-│       ├── kimi.py      #     Kimi (Moonshot)
-│       ├── minimax.py   #     MiniMax
-│       └── local.py     #     本地 (Ollama)
-├── embedding.py         # CLIP 嵌入生成
-├── storage.py           # SQLite 存储层
-├── models.py            # Pydantic 数据模型
-├── config.py            # 配置管理
-└── progress.py          # 进度显示
-
-tests/                   # 测试
-test_photos/             # 测试用照片
-```
-
-## 注意事项
-
-- **运行时添加照片**：v1 不支持在索引运行时检测新文件，需要重启索引
-- **HEIC/HEIF 支持**：需要额外安装 `pillow-heif`
-- **并行处理**：批处理大小默认 1，最大 5，受 API 速率限制影响
-- **Local Provider**：需要先安装 Ollama 并下载模型
-
-## Web 界面
+### 1. 安装依赖
 
 ```bash
-# 启动 Web 服务器
+git clone https://github.com/hunterhan888/albumind.git
+cd albumind
+python -m venv .venv && source .venv/bin/activate
+pip install -e .
+```
+
+### 2. 配置 API Key
+
+复制配置模板并填入你的 API key：
+
+```bash
+cp albumind.toml.example albumind.toml
+```
+
+编辑 `albumind.toml` 填入你的 key 。
+
+需要两个 API key：
+
+| Key | 用途 | 
+|-----|------|
+| 视觉模型 API Key（如 OpenRouter） | 图片识别（Qwen VL 视觉模型） |
+| DeepSeek API Key | LLM 语义搜索（可选） |
+> DeepSeek key 也可通过环境变量设置：`export DEEPSEEK_API_KEY="sk-..."`
+
+### 3. 启动
+
+```bash
 PYTHONPATH=src python -m albumind.web.server
 ```
 
-打开 **http://localhost:8000** 即可搜索照片。
+打开 http://localhost:8110 ，点击「🔄 刷新照片」按钮扫描照片文件夹并调用 AI 生成描述。
 
-### 功能
-- 🔍 自然语言搜索（文本输入）
-- 🎤 语音输入（Chrome/Edge 浏览器）
-- 🖼️ 照片缩略图网格展示
-- 🔎 点击缩略图查看大图和元数据
-- 💡 示例搜索建议一键点击
+## 使用方法
 
-## 项目结构
+- 把照片放到配置的图片目录
+- 点击「🔄 刷新照片」按钮扫描新增照片（每张照片会调一次视觉 LLM，图片多时稍等）
+- 搜索框输入自然语言进行查询
+- 可开启「DeepSeek AI搜索」获得更精准的语义匹配
 
-```
-src/albumind/
-├── main.py              # CLI 入口
-├── scanner.py           # 目录扫描 + 文件完整性校验
-├── exif.py              # EXIF 元数据提取
-├── annotator/           # LLM 标注抽象层
-│   └── providers/       #   Provider 实现 (Qwen, Kimi, MiniMax, Local)
-├── embedding.py         # CLIP 嵌入生成
-├── storage.py           # SQLite 存储层
-├── models.py            # Pydantic 数据模型
-├── config.py            # 配置管理
-├── search.py            # 搜索引擎 (FTS5 + CLIP 向量)
-├── progress.py          # 进度显示
-└── web/                 # Web 界面
-    ├── server.py        # FastAPI 后端
-    └── static/          # 前端文件
-        ├── index.html
-        ├── style.css
-        └── app.js
 
-tests/                   # 测试 (17 个)
-test_photos/             # 测试用照片
-```
+### 三种搜索模式
+
+| 模式 | 触发条件 | 说明 |
+|------|---------|------|
+| 文本搜索 | 默认 | FTS5 全文搜索 + CJK 分字匹配，毫秒级 |
+| 向量搜索 | 文本匹配不足 | CLIP 嵌入向量语义搜索（需安装 open-clip-torch） |
+| LLM 搜索 | 手动切换 | DeepSeek 深度语义理解 |
+
+## 已知限制
+
+- 仅支持 JPEG/PNG/WebP/HEIC 格式
+- HEIC 需额外安装：`pip install -e ".[heic]"`
+- 向量搜索需额外安装 `open-clip-torch`
+
+
+## 测试图片
+
+`test_photos/` 中的部分图片来自以下开源项目：
+
+| 文件 | 来源 | 许可 |
+|------|------|------|
+| `canon_40d.jpg` | [ianare/exif-samples](https://github.com/ianare/exif-samples) | MIT |
+| `canon_s40.jpg` | [ianare/exif-samples](https://github.com/ianare/exif-samples) | MIT |
+| `long_desc.jpg` | [ianare/exif-samples](https://github.com/ianare/exif-samples) | MIT |
+| `nikon_gps.jpg` | [ianare/exif-samples](https://github.com/ianare/exif-samples) | MIT |
+| `hopper.jpg` | [python-pillow/Pillow](https://github.com/python-pillow/Pillow) | Historical |
 
 ## 许可证
 

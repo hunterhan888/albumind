@@ -178,17 +178,26 @@ class SearchEngine:
                     cjk_terms.append(term)
                     original_terms.append(term)
 
+            # For single-char CJK queries, restrict to core fields only
+            # to avoid false matches (e.g., "花" matching "浪花" in caption_long)
+            if len(cjk_terms) == 1 and self._has_cjk(cjk_terms[0]):
+                core_fields = ["caption_short", "scene", "main_subjects"]
+            else:
+                core_fields = [
+                    "caption_short", "caption_long", "tags",
+                    "scene", "main_subjects",
+                ]
+
             # Step 1: Try exact phrase match first (highest relevance)
             exact_clauses = " OR ".join(
-                f"(caption_short LIKE ? OR caption_long LIKE ? "
-                f"OR tags LIKE ? OR scene LIKE ? "
-                f"OR main_subjects LIKE ?)"
+                f"({f} LIKE ?)"
+                for f in core_fields
                 for _ in original_terms
             )
             exact_params = []
             for term in original_terms:
                 pattern = f"%{term}%"
-                exact_params.extend([pattern] * 5)
+                exact_params.extend([pattern] * len(core_fields))
 
             sql_exact = (
                 f"SELECT * FROM photos WHERE {exact_clauses} "
@@ -208,10 +217,7 @@ class SearchEngine:
             exact_ids = set(r["id"] for r in exact_rows)
 
             # Build conditions: each field must contain ALL cjk_terms
-            fields = [
-                "caption_short", "caption_long", "tags",
-                "scene", "main_subjects",
-            ]
+            fields = core_fields
             field_conditions = []
             for field in fields:
                 field_and = " AND ".join(
@@ -649,32 +655,6 @@ class SearchEngine:
             results.search_type = "text"
             results.duration_ms = (time.time() - start_time) * 1000
             return results
-            try:
-                llm_results = self._llm_assisted_search(sanitized)
-                if llm_results:
-                    # Merge text + LLM results, dedup by file_path
-                    existing_paths = set(
-                        r.file_path for r in results.results
-                    )
-                    for r in llm_results:
-                        if r.file_path not in existing_paths:
-                            results.results.append(r)
-                            existing_paths.add(r.file_path)
-                    results.results = results.results[:limit]
-                    for i, r in enumerate(results.results):
-                        r.rank = i + 1
-                    results.total_count = len(results.results)
-                    results.search_type = "llm-assisted"
-                    logger.info(
-                        "LLM expansion added %d results for: %s",
-                        len(results.results) - (
-                            len(text_results[:limit])
-                            if not self.clip_available
-                            else 0
-                        ), query,
-                    )
-            except Exception as e:
-                logger.error("LLM fallback failed: %s", e)
 
         if not self.clip_available or force_llm:
             results.duration_ms = (
