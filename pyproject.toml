@@ -1,0 +1,32 @@
+[project]
+name = "albumind"
+version = "0.1.0"
+description = "自然语言照片搜索 — 索引管道 (Index Pipeline)"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+authors = [
+    { name = "Albumind Contributors" },
+]
+urls = { repository = "https://github.com/hunterhan888/albumind" }
+
+dependencies = [
+    "pillow>=10.0",
+    "piexif>=1.1",
+    "httpx>=0.25",
+    "pydantic>=2.0",
+    "fastapi>=0.100",
+    "uvicorn>=0.20",
+    "tomli>=2.0; python_version < '3.11'",
+]
+
+[project.optional-dependencies]
+heic = [
+    "pillow-heif>=0.10",
+]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.structlog]
+format = "console"

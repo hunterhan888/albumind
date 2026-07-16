@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Albumind — 自然语言照片搜索</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<div id="app">
+  <header>
+    <h1>Albumind</h1>
+    <p class="subtitle">自然语言照片搜索</p>
+  </header>
+
+  <main>
+    <div id="search-container">
+      <div id="search-box">
+        <input
+          type="text"
+          id="search-input"
+          placeholder="描述你想找的照片..."
+          autofocus
+        />
+        <button id="search-btn">搜索</button>
+      </div>
+      <div id="examples">
+        <span class="example" data-query="海滩">海滩</span>
+        <span class="divider">•</span>
+        <span class="example" data-query="日落">日落</span>
+        <span class="divider">•</span>
+        <span class="example" data-query="夜景">夜景</span>
+        <span class="divider">•</span>
+        <span class="example" data-query="跑步">跑步</span>
+        <span class="divider">•</span>
+        <span class="example" data-query="猫">猫</span>
+        <span class="divider">•</span>
+        <span class="example" data-query="美食">美食</span>
+      </div>
+    </div>
+
+    <div id="search-query-tag" class="search-query-tag hidden">
+      <span id="search-query-text"></span>
+      <button id="search-query-close" class="query-close-btn" aria-label="关闭搜索">×</button>
+    </div>
+
+    <div id="llm-toggle-container" class="llm-toggle-container hidden">
+      <label class="llm-toggle">
+        <input type="checkbox" id="llm-toggle-input" />
+        <span class="llm-toggle-slider"></span>
+        <span class="llm-toggle-label">DeepSeek AI搜索</span>
+      </label>
+      <span class="llm-toggle-hint">发送照片元数据到云端AI进行语义匹配</span>
+    </div>
+
+    <div id="status-bar"></div>
+
+    <!-- Gallery (shown when no search active) -->
+    <div id="gallery">
+      <div id="gallery-toolbar">
+        <button id="reindex-btn" class="reindex-btn" title="扫描照片文件夹，加载新增照片">🔄 刷新照片</button>
+      </div>
+      <div id="gallery-grid" class="results-grid"></div>
+      <div id="gallery-empty" class="hidden">
+        <div class="empty-icon">📷</div>
+        <p>暂无照片</p>
+      </div>
+      <div id="gallery-loading" class="hidden">
+        <div class="spinner"></div>
+        <span>加载中...</span>
+      </div>
+      <div id="gallery-error" class="hidden"></div>
+      <div id="gallery-pagination" class="gallery-pagination hidden">
+        <button id="page-prev" class="page-btn">‹ 上一页</button>
+        <div id="page-numbers" class="page-numbers"></div>
+        <button id="page-next" class="page-btn">下一页 ›</button>
+      </div>
+    </div>
+
+    <!-- Search results (shown when search active) -->
+    <div id="results" class="hidden">
+      <div id="empty-state" class="hidden">
+        <div class="empty-icon">🔍</div>
+        <p>输入自然语言描述，搜索你的照片</p>
+      </div>
+      <div id="loading" class="hidden">
+        <div class="spinner"></div>
+        <span>搜索中...</span>
+      </div>
+      <div id="error-state" class="hidden"></div>
+      <div id="results-grid" class="results-grid"></div>
+    </div>
+
+  </main>
+
+  <!-- Photo Preview Modal -->
+  <div id="photo-modal" class="modal hidden">
+    <div class="modal-backdrop"></div>
+    <div class="modal-content">
+      <button id="modal-close" class="modal-close-btn" aria-label="关闭">&times;</button>
+      <div class="modal-body">
+        <div class="modal-image-container">
+          <div class="modal-nav prev" id="modal-prev" title="上一张">‹</div>
+          <div class="modal-nav next" id="modal-next" title="下一张">›</div>
+          <img id="modal-image" src="" alt="照片预览" />
+          <div class="modal-zoom-controls">
+            <button class="modal-zoom-btn" id="zoom-out" title="缩小">−</button>
+            <span class="modal-zoom-level" id="zoom-level">100%</span>
+            <button class="modal-zoom-btn" id="zoom-in" title="放大">+</button>
+            <button class="modal-zoom-btn" id="zoom-reset" title="重置">⟲</button>
+          </div>
+        </div>
+        <div class="modal-meta">
+          <h3>📋 照片信息</h3>
+
+          <div class="meta-field">
+            <div class="meta-field-label">一句话描述</div>
+            <div id="meta-caption" class="meta-field-value editable" contenteditable="true"></div>
+          </div>
+
+          <div class="meta-field">
+            <div class="meta-field-label">详细描述</div>
+            <div id="meta-caption-long" class="meta-field-value"></div>
+          </div>
+
+          <div class="meta-field">
+            <div class="meta-field-label">场景</div>
+            <div id="meta-scene" class="meta-field-value editable" contenteditable="true"></div>
+          </div>
+
+          <div class="meta-field">
+            <div class="meta-field-label">标签</div>
+            <div id="meta-tags" class="meta-tags-edit"></div>
+            <input id="meta-tag-input" class="meta-tag-input" placeholder="+ 添加标签" />
+          </div>
+
+          <div class="meta-field">
+            <div class="meta-field-label">主体</div>
+            <div id="meta-subjects" class="meta-field-value"></div>
+          </div>
+
+          <div class="meta-field">
+            <div class="meta-field-label">活动</div>
+            <div id="meta-activities" class="meta-field-value"></div>
+          </div>
+
+          <div class="meta-field">
+            <div class="meta-field-label">风格</div>
+            <div id="meta-styles" class="meta-field-value"></div>
+          </div>
+
+          <div class="meta-field">
+            <div class="meta-field-label">质量标记</div>
+            <div id="meta-quality" class="meta-field-value"></div>
+          </div>
+
+          <div class="meta-field">
+            <div class="meta-field-label">人数</div>
+            <div id="meta-people" class="meta-field-value"></div>
+          </div>
+
+          <div class="meta-field">
+            <div class="meta-field-label">拍摄时间</div>
+            <div id="meta-taken" class="meta-field-value"></div>
+          </div>
+
+          <div class="meta-field">
+            <div class="meta-field-label">GPS</div>
+            <div id="meta-gps" class="meta-field-value"></div>
+          </div>
+
+          <button id="meta-save-btn" class="meta-save-btn">💾 保存修改</button>
+          <div id="meta-save-status" class="meta-save-status"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script src="/static/app.js"></script>
+</body>
+</html>

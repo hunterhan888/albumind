@@ -1,0 +1,16 @@
+[indexing]
+db_path = "./albumind.db"
+photos_dir = "./test_photos"
+
+[llm]
+default_provider = "qwen"
+
+[llm.providers.qwen]
+api_key = "sk-or-..."
+model = "qwen/qwen3-vl-8b-instruct"
+base_url = "https://openrouter.ai/api/v1"
+
+[search]
+deepseek_api_key = "sk-..."
+deepseek_model = "deepseek-v4-flash"
+deepseek_base_url = "https://api.deepseek.com"

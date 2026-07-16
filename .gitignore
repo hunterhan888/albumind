@@ -1,0 +1,33 @@
+# Dot files (all .hidden files and directories)
+.*
+!.gitignore
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+dist/
+build/
+venv/
+.venv/
+*.egg
+*.whl
+*.so
+
+# Project config (contains API keys)
+albumind.toml
+
+# Project specific
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+
+# Logs
+*.log
+
+# Spec docs
+specs/
+
+# Windows NTFS alternate data streams
+*:Zone.Identifier
